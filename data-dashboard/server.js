@@ -476,6 +476,51 @@ function parseBars(klines) {
     .filter((b) => b.close != null && b.low != null && b.volume != null);
 }
 
+function snapshotRows(rows) {
+  const map = new Map();
+  rows.forEach((r) => {
+    const code = String(r.code || "");
+    if (code) map.set(code, r);
+  });
+  return map;
+}
+
+async function liveTradeDate() {
+  try {
+    const map = await fetchQuotes(["sh000001"]);
+    const q = tencentQuoteRows(map.sh000001);
+    const raw = q && q.time ? String(q.time) : "";
+    if (!/^\d{14}$/.test(raw)) return null;
+    const date = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
+    if (date !== shanghaiNow().date) return null;
+    const minutes = Number(raw.slice(8, 10)) * 60 + Number(raw.slice(10, 12));
+    if (!(q.price > 0) || minutes < 565) return null;
+    return date;
+  } catch (err) {
+    return null;
+  }
+}
+
+function appendLiveBar(bars, row, signalDate) {
+  if (!row || !bars.length) return bars;
+  if (bars[bars.length - 1].date >= signalDate) return bars;
+  const price = toNum(row.trade);
+  const open = toNum(row.open);
+  const high = toNum(row.high);
+  const low = toNum(row.low);
+  const volume = toNum(row.volume);
+  if (!price || !open || !high || !low || !volume) return bars;
+  bars.push({
+    date: signalDate,
+    open,
+    close: price,
+    high: Math.max(high, price),
+    low: Math.min(low, price),
+    volume: volume / 100
+  });
+  return bars;
+}
+
 async function emPoolCount(kind, date) {
   const day = String(date).replace(/-/g, "");
   return cached(`pool:cnt:${kind}:${day}`, 3600000, async () => {
@@ -532,6 +577,7 @@ function strategy1() {
     const stats = await computeStats();
     const snapshot = new Map();
     const rows = await scanMarket();
+    const barMap = snapshotRows(rows);
     let liveRows = 0;
     rows.forEach((r) => {
       if (toNum(r.trade)) liveRows += 1;
@@ -545,10 +591,12 @@ function strategy1() {
     });
     const snapshotValid = liveRows > 100;
 
-    const indexK = await klineFromSina("000001", 1, "101", 25).catch(() =>
-      klineFromTencent("000001", 1, "101", 25)
+    const indexK = await klineFromTencent("000001", 1, "101", 25).catch(() =>
+      klineFromSina("000001", 1, "101", 25)
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
+    const liveDate = await liveTradeDate();
+    if (liveDate && dates[dates.length - 1] !== liveDate) dates.push(liveDate);
     const signalIdx = dates.length - 1;
     const signalDate = dates[signalIdx];
     const windowDates = dates.slice(Math.max(0, signalIdx - 8), signalIdx);
@@ -605,6 +653,7 @@ function strategy1() {
       } catch (err) {
         return;
       }
+      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       if (bars.length < 3) return;
       const last = bars[bars.length - 1];
       if (last.date !== signalDate) {
@@ -716,13 +765,16 @@ function strategy2() {
   return cached("strategy2", 180000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
+    const barMap = snapshotRows(rows);
     const snapshotValid = rows.filter((r) => toNum(r.trade)).length > 100;
 
-    const indexK = await klineFromSina("000001", 1, "101", 35).catch(() =>
-      klineFromTencent("000001", 1, "101", 35)
+    const indexK = await klineFromTencent("000001", 1, "101", 35).catch(() =>
+      klineFromSina("000001", 1, "101", 35)
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
-    const signalDate = dates[dates.length - 1];
+    const liveDate = await liveTradeDate();
+    const signalDate = liveDate || dates[dates.length - 1];
+    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     let universeSource = "全市场涨幅≥3%";
     const candidates = [];
@@ -772,6 +824,7 @@ function strategy2() {
       } catch (err) {
         return;
       }
+      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
       if (n < 15) return;
       const last = bars[n - 1];
@@ -920,11 +973,14 @@ function strategy3() {
   return cached("strategy3", 1800000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
-    const indexK = await klineFromSina("000001", 1, "101", 12).catch(() =>
-      klineFromTencent("000001", 1, "101", 12)
+    const barMap = snapshotRows(rows);
+    const indexK = await klineFromTencent("000001", 1, "101", 12).catch(() =>
+      klineFromSina("000001", 1, "101", 12)
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
-    const signalDate = dates[dates.length - 1];
+    const liveDate = await liveTradeDate();
+    const signalDate = liveDate || dates[dates.length - 1];
+    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const universe = [];
     rows.forEach((r) => {
@@ -956,6 +1012,7 @@ function strategy3() {
       } catch (err) {
         return;
       }
+      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
       if (n < 60) {
         bump("上市不足60日");
@@ -1088,11 +1145,14 @@ function strategy4() {
   return cached("strategy4", 1800000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
-    const indexK = await klineFromSina("000001", 1, "101", 12).catch(() =>
-      klineFromTencent("000001", 1, "101", 12)
+    const barMap = snapshotRows(rows);
+    const indexK = await klineFromTencent("000001", 1, "101", 12).catch(() =>
+      klineFromSina("000001", 1, "101", 12)
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
-    const signalDate = dates[dates.length - 1];
+    const liveDate = await liveTradeDate();
+    const signalDate = liveDate || dates[dates.length - 1];
+    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const universe = [];
     rows.forEach((r) => {
@@ -1124,6 +1184,7 @@ function strategy4() {
       } catch (err) {
         return;
       }
+      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
       if (n < 60) {
         bump("上市不足60日");
@@ -1290,11 +1351,14 @@ function hammerCheck(bar) {
 function strategy8() {
   return cached("strategy8", 600000, async () => {
     const rows = await scanMarket();
-    const indexK = await klineFromSina("000001", 1, "101", 30).catch(() =>
-      klineFromTencent("000001", 1, "101", 30)
+    const barMap = snapshotRows(rows);
+    const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
+      klineFromSina("000001", 1, "101", 30)
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
-    const signalDate = dates[dates.length - 1];
+    const liveDate = await liveTradeDate();
+    const signalDate = liveDate || dates[dates.length - 1];
+    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const universe = [];
     rows.forEach((r) => {
@@ -1324,6 +1388,7 @@ function strategy8() {
       } catch (err) {
         return;
       }
+      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
       if (n < 6) {
         bump("历史不足");
@@ -1418,11 +1483,14 @@ function strategy8() {
 function strategy7() {
   return cached("strategy7", 900000, async () => {
     const rows = await scanMarket();
-    const indexK = await klineFromSina("000001", 1, "101", 30).catch(() =>
-      klineFromTencent("000001", 1, "101", 30)
+    const barMap = snapshotRows(rows);
+    const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
+      klineFromSina("000001", 1, "101", 30)
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
-    const signalDate = dates[dates.length - 1];
+    const liveDate = await liveTradeDate();
+    const signalDate = liveDate || dates[dates.length - 1];
+    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const universe = [];
     rows.forEach((r) => {
@@ -1452,6 +1520,7 @@ function strategy7() {
       } catch (err) {
         return;
       }
+      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
       if (n < 80) {
         bump("历史不足80根");
@@ -1654,11 +1723,14 @@ function strategy7() {
 function strategy6() {
   return cached("strategy6", 900000, async () => {
     const rows = await scanMarket();
-    const indexK = await klineFromSina("000001", 1, "101", 60).catch(() =>
-      klineFromTencent("000001", 1, "101", 60)
+    const barMap = snapshotRows(rows);
+    const indexK = await klineFromTencent("000001", 1, "101", 60).catch(() =>
+      klineFromSina("000001", 1, "101", 60)
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
-    const signalDate = dates[dates.length - 1];
+    const liveDate = await liveTradeDate();
+    const signalDate = liveDate || dates[dates.length - 1];
+    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const universe = [];
     rows.forEach((r) => {
@@ -1695,6 +1767,7 @@ function strategy6() {
       } catch (err) {
         return;
       }
+      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
       if (n < 41) {
         bump("上市不足40个交易日");
@@ -1839,11 +1912,14 @@ function strategy5() {
   return cached("strategy5", 900000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
-    const indexK = await klineFromSina("000001", 1, "101", 30).catch(() =>
-      klineFromTencent("000001", 1, "101", 30)
+    const barMap = snapshotRows(rows);
+    const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
+      klineFromSina("000001", 1, "101", 30)
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
-    const signalDate = dates[dates.length - 1];
+    const liveDate = await liveTradeDate();
+    const signalDate = liveDate || dates[dates.length - 1];
+    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
     const windowDates = dates.slice(-20);
 
     const universe = [];
@@ -1876,6 +1952,7 @@ function strategy5() {
       } catch (err) {
         return;
       }
+      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
       if (n < 25) {
         bump("上市不足25日");
