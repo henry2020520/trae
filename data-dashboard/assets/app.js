@@ -5,6 +5,7 @@
     indices: [],
     stats: null,
     sectors: [],
+    concepts: [],
     ladder: null,
     strategy: null,
     strategy2: null,
@@ -29,6 +30,7 @@
     { key: "indices", every: 10000, run: loadIndices },
     { key: "stats", every: 60000, run: loadStats },
     { key: "sectors", every: 60000, run: loadSectors },
+    { key: "concepts", every: 60000, run: loadConcepts },
     { key: "ladder", every: 90000, run: loadLadder },
     { key: "strategy", every: 120000, run: loadStrategy }
   ];
@@ -273,9 +275,35 @@
 
   function renderSectors() {
     var grid = $("sectorHeat");
-    var items = state.sectors.slice(0, 36);
+    var items = state.sectors.slice(0, 18);
     if (!items.length) {
       grid.innerHTML = '<div class="heat-empty">板块数据暂不可用，稍后自动重试</div>';
+      return;
+    }
+    grid.innerHTML = items.map(function (s) {
+      var cls = num(s.f3) >= 0 ? "up-text" : "down-text";
+      return '<div class="heat-cell" style="background:' + heatColor(s.f3) + '" title="' + esc(s.f14) + " " + fmtPct(s.f3) + '">' +
+        '<span class="h-name">' + esc(s.f14) + "</span>" +
+        '<span class="h-pct ' + cls + '">' + fmtPct(s.f3) + "</span>" +
+        '<span class="h-lead">成交额 ' + fmtAmount(s.f6) + "</span>" +
+        "</div>";
+    }).join("");
+  }
+
+  function loadConcepts() {
+    return guard("concepts", function () {
+      return getJSON("/api/market/concepts").then(function (data) {
+        state.concepts = (data && data.diff) || [];
+        renderConcepts();
+      });
+    });
+  }
+
+  function renderConcepts() {
+    var grid = $("conceptHeat");
+    var items = state.concepts.slice(0, 18);
+    if (!items.length) {
+      grid.innerHTML = '<div class="heat-empty">概念数据暂不可用，稍后自动重试</div>';
       return;
     }
     grid.innerHTML = items.map(function (s) {
@@ -1006,6 +1034,7 @@
     loadIndices();
     loadStats();
     loadSectors();
+    loadConcepts();
     loadLadder();
     loadStrategy();
     if (state.strategy2) loadStrategy2();

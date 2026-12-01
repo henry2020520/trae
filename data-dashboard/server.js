@@ -191,6 +191,16 @@ function handleSectors() {
   });
 }
 
+function handleConcepts() {
+  return cached("concepts", 60000, async () => {
+    const text = await fetchGbk("https://vip.stock.finance.sina.com.cn/q/view/newFLJK.php?param=class", 9000);
+    const diff = parseIndustry(text);
+    if (!diff.length) throw new Error("概念板块数据为空");
+    diff.sort((a, b) => (b.f3 || 0) - (a.f3 || 0));
+    return { total: diff.length, diff };
+  });
+}
+
 /* ---------------- 全市场统计 ---------------- */
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -278,14 +288,16 @@ async function fetchSina5(symbol) {
 }
 
 function marketMainInflow() {
-  return cached("mainInflow", 120000, async () => {
+  return cached("mainInflow", 60000, async () => {
     const path =
       "/api/qt/ulist.np/get?fltt=2&invt=2&secids=1.000001,0.399001&fields=f12,f14,f62" +
       "&ut=b2884a393a59ad64002292a3e90d46a5";
     const hosts = [
       "https://push2.eastmoney.com",
       "https://push2delay.eastmoney.com",
-      "https://82.push2.eastmoney.com"
+      "https://82.push2.eastmoney.com",
+      "https://91.push2.eastmoney.com",
+      "https://17.push2.eastmoney.com"
     ];
     const attempt = async (host) => {
       const buf = await fetchBuffer(host + path, 8000, { referer: "https://quote.eastmoney.com/" });
@@ -300,24 +312,12 @@ function marketMainInflow() {
         try {
           return await attempt(host);
         } catch (err) {
-          await new Promise((r) => setTimeout(r, 200));
+          await new Promise((r) => setTimeout(r, 250));
         }
       }
     }
-    return sinaMainInflow();
+    throw new Error("主力净流入获取失败");
   });
-}
-
-async function sinaMainInflow() {
-  const url =
-    "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_bkzj_bk" +
-    "?page=1&num=100&sort=netamount&asc=0&bankuai=&shangzhang=";
-  const buf = await fetchBuffer(url, 12000, { referer: "https://finance.sina.com.cn/" });
-  const list = JSON.parse(buf.toString("utf8"));
-  if (!Array.isArray(list) || !list.length) throw new Error("行业资金流为空");
-  const values = list.map((x) => toNum(x.netamount)).filter((v) => v != null);
-  if (!values.length) throw new Error("行业资金流字段缺失");
-  return values.reduce((s, v) => s + v, 0);
 }
 
 function computeStats() {
@@ -2218,6 +2218,7 @@ async function handleApi(req, res, url) {
     let data;
     if (p === "/api/market/indices") data = await handleIndices();
     else if (p === "/api/market/sectors") data = await handleSectors();
+    else if (p === "/api/market/concepts") data = await handleConcepts();
     else if (p === "/api/market/stats") data = await computeStats().then(stripStats);
     else if (p === "/api/ladder") data = await computeLadder();
     else if (p === "/api/strategy1") data = await strategy1();
