@@ -626,7 +626,7 @@
 
     var body = $("s5Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="10" class="table-empty">宝丰隆 信号日暂无命中</td></tr>';
+      body.innerHTML = '<tr><td colspan="10" class="table-empty">战法5·宝丰隆 信号日暂无命中</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
