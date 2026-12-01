@@ -117,7 +117,8 @@ function tencentQuoteRows(fields) {
     pe: toNum(fields[39]),
     totalMcap: mcapYi == null ? null : mcapYi * 1e8,
     name: fields[1],
-    code: fields[2]
+    code: fields[2],
+    time: fields[30] || ""
   };
 }
 
@@ -189,35 +190,280 @@ function handleSectors() {
   });
 }
 
-function handleBreadth() {
-  return cached("breadth", 60000, async () => {
-    const sectors = await handleSectors();
+/* ---------------- 全市场统计 ---------------- */
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function shanghaiNow() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).formatToParts(new Date());
+  const get = (t) => (parts.find((p) => p.type === t) || {}).value;
+  const hour = Number(get("hour")) % 24;
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    minutes: hour * 60 + Number(get("minute"))
+  };
+}
+
+function limitRatio(code, market, name) {
+  if (/^(30|68)/.test(code)) return 0.2;
+  if (market === 2) return 0.3;
+  if (/ST/i.test(name || "")) return 0.05;
+  return 0.1;
+}
+
+function limitUpPrice(prevClose, ratio) {
+  return Math.round(prevClose * (1 + ratio) * 100) / 100;
+}
+
+function limitDownPrice(prevClose, ratio) {
+  return Math.round(prevClose * (1 - ratio) * 100) / 100;
+}
+
+async function fetchRankPage(page) {
+  const url =
+    "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData" +
+    `?page=${page}&num=100&sort=symbol&asc=1&node=hs_a&symbol=&_s_r_a=page`;
+  const buf = await fetchBuffer(url, 15000);
+  const rows = JSON.parse(buf.toString("utf8"));
+  if (!Array.isArray(rows)) throw new Error("全市场数据异常");
+  return rows;
+}
+
+function scanMarket() {
+  return cached("scan", 120000, async () => {
+    const BATCH = 8;
+    let all = [];
+    for (let start = 1; start <= 60; start += BATCH) {
+      const pages = [];
+      for (let p = start; p < start + BATCH && p <= 60; p += 1) pages.push(p);
+      const results = await Promise.all(pages.map((p) => fetchRankPage(p).catch(() => null)));
+      let empty = 0;
+      results.forEach((rows) => {
+        if (!rows || !rows.length) {
+          empty += 1;
+          return;
+        }
+        all = all.concat(rows);
+      });
+      if (empty === pages.length) break;
+      if (all.length >= 6200) break;
+    }
+    if (all.length < 1000) throw new Error("全市场数据获取失败");
+    return all;
+  });
+}
+
+async function fetchSina5(symbol) {
+  const url =
+    "https://quotes.sina.cn/cn/api/jsonp_v2.php/x/CN_MarketDataService.getKLineData" +
+    `?symbol=${symbol}&scale=5&ma=no&datalen=200`;
+  const text = (await fetchBuffer(url, 12000)).toString("utf8");
+  const start = text.indexOf("[");
+  const end = text.lastIndexOf("]");
+  if (start < 0 || end <= start) throw new Error("分时数据为空");
+  return JSON.parse(text.slice(start, end + 1)).map((b) => ({
+    day: b.day,
+    amount: toNum(b.amount) || 0
+  }));
+}
+
+function computeStats() {
+  return cached("stats", 60000, async () => {
+    const rows = await scanMarket();
+    const now = shanghaiNow();
     let up = 0;
     let down = 0;
     let flat = 0;
-    sectors.diff.forEach((s) => {
-      const v = s.f3;
-      if (v == null || v === 0) flat += 1;
-      else if (v > 0) up += 1;
-      else down += 1;
+    let suspended = 0;
+    let limitUp = 0;
+    let limitDown = 0;
+    let broken = 0;
+    const limitUps = [];
+
+    rows.forEach((r) => {
+      const code = String(r.code || "");
+      const price = toNum(r.trade);
+      const prev = toNum(r.settlement);
+      const prefix = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+      const market = prefix == null ? 0 : prefix;
+      if (!price || !prev) {
+        suspended += 1;
+        return;
+      }
+      const pct = toNum(r.changepercent) || 0;
+      if (pct > 0) up += 1;
+      else if (pct < 0) down += 1;
+      else flat += 1;
+
+      const ratio = limitRatio(code, market, r.name);
+      const upPrice = limitUpPrice(prev, ratio);
+      const downPrice = limitDownPrice(prev, ratio);
+      const high = toNum(r.high);
+
+      if (price >= upPrice - 0.005) {
+        limitUp += 1;
+        limitUps.push({ code, market, name: r.name || code, pct, ratio });
+      } else {
+        if (price <= downPrice + 0.005) limitDown += 1;
+        if (high != null && high >= upPrice - 0.005) broken += 1;
+      }
     });
+
     let amount = null;
+    let sessionDate = now.date;
+    let quoteMinutes = now.minutes;
     try {
       const map = await fetchQuotes(["sh000001", "sz399001"]);
       const sh = tencentQuoteRows(map.sh000001);
       const sz = tencentQuoteRows(map.sz399001);
       if (sh && sz && sh.amount != null && sz.amount != null) amount = sh.amount + sz.amount;
+      const raw = sh && sh.time ? sh.time : "";
+      if (/^\d{14}$/.test(raw)) {
+        sessionDate = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
+        quoteMinutes = Number(raw.slice(8, 10)) * 60 + Number(raw.slice(10, 12));
+      }
     } catch (err) {
       amount = null;
     }
-    const leader = sectors.diff[0] || null;
+
+    let prevAmount = null;
+    let prevDate = null;
+    try {
+      const bars = await Promise.all(["sh000001", "sz399106"].map((s) => fetchSina5(s)));
+      const byDay = {};
+      bars[0].concat(bars[1]).forEach((b) => {
+        const d = String(b.day).slice(0, 10);
+        if (!byDay[d]) byDay[d] = [];
+        byDay[d].push(b);
+      });
+      const days = Object.keys(byDay).sort();
+      const idx = days.indexOf(sessionDate);
+      const target = idx > 0 ? days[idx - 1] : idx === -1 ? days[days.length - 1] : null;
+      if (target) {
+        prevDate = target;
+        const partial = sessionDate === now.date && quoteMinutes < 900;
+        prevAmount = byDay[target]
+          .filter((b) => {
+            if (!partial) return true;
+            const hm = String(b.day).slice(11, 16).split(":");
+            return Number(hm[0]) * 60 + Number(hm[1]) <= quoteMinutes;
+          })
+          .reduce((a, b) => a + b.amount, 0);
+      }
+    } catch (err) {
+      prevAmount = null;
+    }
+
+    const delta = amount != null && prevAmount != null ? amount - prevAmount : null;
+    limitUps.sort((a, b) => b.pct - a.pct);
+
     return {
       up,
       down,
       flat,
-      total: sectors.diff.length,
+      suspended,
+      total: rows.length,
+      limitUp,
+      limitDown,
+      broken,
       amount,
-      leader: leader ? { name: leader.f14, pct: leader.f3 } : null
+      prevAmount,
+      prevDate,
+      delta,
+      deltaPct: delta != null && prevAmount ? (delta / prevAmount) * 100 : null,
+      compareMode: sessionDate === now.date && quoteMinutes < 900 ? "intraday" : "session",
+      sessionDate,
+      asOf: `${pad2(Math.floor(quoteMinutes / 60))}:${pad2(quoteMinutes % 60)}`,
+      limitUps
+    };
+  });
+}
+
+function stripStats(stats) {
+  const copy = Object.assign({}, stats);
+  delete copy.limitUps;
+  return copy;
+}
+
+async function mapLimit(items, limit, worker) {
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      await worker(items[index], index);
+    }
+  });
+  await Promise.all(runners);
+}
+
+function parseKlineRows(klines) {
+  return klines
+    .map((line) => String(line).split(","))
+    .filter((p) => p.length > 5)
+    .map((p) => ({ date: p[0], close: toNum(p[2]) }));
+}
+
+function computeLadder() {
+  return cached("ladder", 90000, async () => {
+    const stats = await computeStats();
+    const sessionDate = stats.sessionDate;
+    const stocks = stats.limitUps.slice(0, 400);
+    const results = [];
+
+    await mapLimit(stocks, 6, async (s) => {
+      let streak = 1;
+      try {
+        const data = await klineFromTencent(s.code, s.market, "101", 25).catch(() =>
+          klineFromSina(s.code, s.market, "101", 25)
+        );
+        const bars = parseKlineRows(data.klines).filter((b) => b.close != null);
+        if (bars.length >= 2 && bars[bars.length - 1].date === sessionDate) {
+          let count = 0;
+          for (let i = bars.length - 1; i >= 1; i -= 1) {
+            const upPrice = limitUpPrice(bars[i - 1].close, s.ratio);
+            if (bars[i].close >= upPrice - 0.005) count += 1;
+            else break;
+          }
+          streak = Math.max(count, 1);
+        }
+      } catch (err) {
+        streak = 1;
+      }
+      results.push({ code: s.code, market: s.market, name: s.name, pct: s.pct, streak });
+    });
+
+    const groups = new Map();
+    results.forEach((item) => {
+      if (!groups.has(item.streak)) groups.set(item.streak, []);
+      groups.get(item.streak).push(item);
+    });
+    const levels = [...groups.keys()]
+      .sort((a, b) => b - a)
+      .map((level) => {
+        const list = groups.get(level).sort((a, b) => b.pct - a.pct);
+        return {
+          level,
+          label: level === 1 ? "首板" : `${level}板`,
+          stocks: list.map((x) => ({ code: x.code, market: x.market, name: x.name, pct: x.pct }))
+        };
+      });
+
+    return {
+      sessionDate,
+      asOf: stats.asOf,
+      total: stats.limitUp,
+      analyzed: results.length,
+      levels
     };
   });
 }
@@ -261,41 +507,6 @@ function handleRank(type) {
       };
     });
     return { total: diff.length, diff };
-  });
-}
-
-function normalizeCode(value) {
-  const code = String(value || "");
-  return /^\d{6}$/.test(code) ? code : null;
-}
-
-function normalizeMarket(value) {
-  const m = String(value);
-  return m === "0" || m === "1" || m === "2" ? Number(m) : null;
-}
-
-function handleQuote(code, market) {
-  return cached(`quote:${market}.${code}`, 5000, async () => {
-    const symbol = `${PREFIX[market]}${code}`;
-    const map = await fetchQuotes([symbol]);
-    const q = tencentQuoteRows(map[symbol]);
-    if (!q) throw new Error("个股行情为空");
-    return {
-      f43: q.price,
-      f44: q.high,
-      f45: q.low,
-      f46: q.open,
-      f47: q.volume,
-      f48: q.amount,
-      f57: code,
-      f58: q.name,
-      f60: q.prevClose,
-      f116: q.totalMcap,
-      f162: q.pe,
-      f168: q.turnover,
-      f169: q.change,
-      f170: q.pct
-    };
   });
 }
 
@@ -378,56 +589,6 @@ function handleKline(code, market, period, limit) {
   });
 }
 
-function handleSearch(query) {
-  const q = String(query || "").slice(0, 32).trim();
-  if (!q) return Promise.resolve({ list: [] });
-  return cached(`search:${q}`, 300000, async () => {
-    const url =
-      "https://suggest3.sinajs.cn/suggest/type=11,12,13,14,15&key=" + encodeURIComponent(q);
-    const text = await fetchGbk(url, 8000);
-    const start = text.indexOf('"');
-    const end = text.lastIndexOf('"');
-    if (start < 0 || end <= start) return { list: [] };
-    const list = text
-      .slice(start + 1, end)
-      .split(";")
-      .map((item) => item.split(","))
-      .filter((p) => p.length > 3 && /^\d{6}$/.test(String(p[2])))
-      .map((p) => {
-        const symbol = String(p[3] || "");
-        const m = MARKET_OF[symbol.slice(0, 2)];
-        return { code: String(p[2]), market: m == null ? 0 : m, name: p[0] };
-      })
-      .filter((x) => x.market != null);
-    return { list };
-  });
-}
-
-/* ---------------- 诊断 ---------------- */
-async function probe(name, fn) {
-  const started = Date.now();
-  try {
-    const body = await fn();
-    return { name, ok: true, ms: Date.now() - started, sample: String(body).slice(0, 120) };
-  } catch (err) {
-    return { name, ok: false, ms: Date.now() - started, error: String(err && err.message ? err.message : err) };
-  }
-}
-
-async function handleDiag() {
-  return Promise.all([
-    probe("tencent-quote", async () => {
-      const map = await fetchQuotes(["sh000001"]);
-      return JSON.stringify(tencentQuoteRows(map.sh000001));
-    }),
-    probe("tencent-kline", async () => JSON.stringify(await klineFromTencent("600519", 1, "101", 5))),
-    probe("sina-rank", async () => JSON.stringify(await handleRank("gainers"))),
-    probe("sina-sector", async () => JSON.stringify(await handleSectors())),
-    probe("sina-search", async () => JSON.stringify(await handleSearch("茅台"))),
-    probe("gbk-decoder", async () => (decoderGbk ? "available" : "missing"))
-  ]);
-}
-
 /* ---------------- 静态文件 ---------------- */
 function sendJSON(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -494,28 +655,10 @@ async function handleApi(req, res, url) {
     let data;
     if (p === "/api/market/indices") data = await handleIndices();
     else if (p === "/api/market/sectors") data = await handleSectors();
-    else if (p === "/api/market/breadth") data = await handleBreadth();
+    else if (p === "/api/market/stats") data = await computeStats().then(stripStats);
+    else if (p === "/api/ladder") data = await computeLadder();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
-    else if (p === "/api/quote") {
-      const code = normalizeCode(url.searchParams.get("code"));
-      const market = normalizeMarket(url.searchParams.get("market"));
-      if (!code || market === null) return sendJSON(res, 400, { ok: false, error: "参数无效" });
-      data = await handleQuote(code, market);
-    } else if (p === "/api/kline") {
-      const code = normalizeCode(url.searchParams.get("code"));
-      const market = normalizeMarket(url.searchParams.get("market"));
-      if (!code || market === null) return sendJSON(res, 400, { ok: false, error: "参数无效" });
-      data = await handleKline(
-        code,
-        market,
-        url.searchParams.get("period"),
-        url.searchParams.get("limit")
-      );
-    } else if (p === "/api/search") {
-      data = await handleSearch(url.searchParams.get("q"));
-    } else if (p === "/api/diag") {
-      data = await handleDiag();
-    } else if (p === "/api/health") {
+    else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };
     } else {
       return sendJSON(res, 404, { ok: false, error: "接口不存在" });
@@ -545,7 +688,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Nova Markets listening on http://${HOST}:${PORT}`);
+  console.log(`大A数据看板 listening on http://${HOST}:${PORT}`);
 });
 
 function shutdown() {
