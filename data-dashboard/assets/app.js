@@ -12,6 +12,8 @@
     strategy4: null,
     strategy5: null,
     strategy6: null,
+    strategy7: null,
+    s7Rule: "all",
     s6Sort: { key: "distNeck", dir: "asc" },
     s6Chips: { today: false, neck: false, shrink: false },
     s6Query: "",
@@ -723,6 +725,56 @@
     }
   }
 
+  /* ---------------- 战法7 倒锤/背离首金 ---------------- */
+  function loadStrategy7() {
+    $("s7Meta").textContent = "全市场扫描中…";
+    return guard("strategy7", function () {
+      return getJSON("/api/strategy7", 150000).then(function (data) {
+        state.strategy7 = data;
+        renderStrategy7();
+        touchUpdated();
+      });
+    });
+  }
+
+  function renderStrategy7() {
+    var data = state.strategy7;
+    if (!data || !$("s7Body")) return;
+    var all = data.hits || [];
+    var rule = state.s7Rule;
+    var hits = rule === "all" ? all : all.filter(function (h) {
+      return h.rule === rule || h.rule === "双规则";
+    });
+    var counts = data.ruleCounts || {};
+    $("s7Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + all.length + " 只（双规则 " +
+      (counts.both || 0) + " / 规则1 " + (counts.r1 || 0) + " / 规则2 " + (counts.r2 || 0) + "）";
+    $("s7Scope").textContent = "沪深北全 A " + data.universe + " 只 · MA 金叉近 5 日";
+
+    var body = $("s7Body");
+    if (!hits.length) {
+      body.innerHTML = '<tr><td colspan="14" class="table-empty">暂无命中</td></tr>';
+      return;
+    }
+    body.innerHTML = hits.map(function (h, i) {
+      return "<tr>" +
+        '<td class="col-idx">' + (i + 1) + "</td>" +
+        "<td>" + esc(h.code) + "</td>" +
+        '<td class="stock-name">' + esc(h.name) + "</td>" +
+        '<td class="num">' + fmtPrice(h.close) + "</td>" +
+        '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
+        '<td><span class="rule-tag ' + (h.rule === "双规则" ? "both" : "") + '">' + esc(h.rule) + "</span></td>" +
+        "<td>" + esc(h.lowDate || "--") + "</td>" +
+        '<td class="num">' + fmtPrice(h.low) + " / " + (num(h.rsi) == null ? "--" : num(h.rsi).toFixed(1)) + "</td>" +
+        "<td>" + esc(h.hammerDate || "—") + "</td>" +
+        '<td class="num">' + num(h.volRatio).toFixed(2) + "</td>" +
+        "<td>" + esc(h.macdCrossDate || "--") + "</td>" +
+        "<td>" + esc(h.maCrossDate || "--") + "</td>" +
+        '<td class="num">' + h.span + " 日</td>" +
+        '<td class="num">' + h.daysSinceMa + " 日</td>" +
+        "</tr>";
+    }).join("");
+  }
+
   /* ---------------- 时间与状态 ---------------- */
   function touchUpdated() {
     var now = shanghaiNow();
@@ -798,11 +850,23 @@
       $("s4Panel").hidden = key !== "s4";
       $("s5Panel").hidden = key !== "s5";
       $("s6Panel").hidden = key !== "s6";
+      $("s7Panel").hidden = key !== "s7";
       if (key === "s2" && !state.strategy2) loadStrategy2();
       if (key === "s3" && !state.strategy3) loadStrategy3();
       if (key === "s4" && !state.strategy4) loadStrategy4();
       if (key === "s5" && !state.strategy5) loadStrategy5();
       if (key === "s6" && !state.strategy6) loadStrategy6();
+      if (key === "s7" && !state.strategy7) loadStrategy7();
+    });
+
+    $("s7Panel").addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-rule]");
+      if (!btn) return;
+      Array.prototype.forEach.call($("s7Panel").querySelectorAll("[data-rule]"), function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      state.s7Rule = btn.getAttribute("data-rule");
+      renderStrategy7();
     });
 
     $("s6Search").addEventListener("input", function () {
@@ -878,6 +942,7 @@
     if (state.strategy4) loadStrategy4();
     if (state.strategy5) loadStrategy5();
     if (state.strategy6) loadStrategy6();
+    if (state.strategy7) loadStrategy7();
   }
 
   function init() {

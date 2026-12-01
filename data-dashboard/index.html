@@ -197,6 +197,7 @@
         <button data-strategy="s4">战法4 · 连板回踩企稳</button>
         <button data-strategy="s5">宝丰隆 · 涨停回调再走强</button>
         <button data-strategy="s6">战法6 · W底</button>
+        <button data-strategy="s7">战法7 · 倒锤/背离首金</button>
       </div>
 
       <div id="s1Panel">
@@ -415,6 +416,46 @@
       </article>
     </div>
 
+    <div id="s7Panel" hidden>
+      <article class="panel">
+        <div class="table-toolbar">
+          <span class="muted" id="s7Meta">加载中…</span>
+          <span class="muted" id="s7Scope">--</span>
+        </div>
+        <div class="s6-filters">
+          <button class="s6-chip active" data-rule="all">全部</button>
+          <button class="s6-chip" data-rule="规则1">规则1 · 倒锤三段式</button>
+          <button class="s6-chip" data-rule="规则2">规则2 · 背离先行</button>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="col-idx">#</th>
+                <th>代码</th>
+                <th>名称</th>
+                <th class="num">现价</th>
+                <th class="num">今日涨幅</th>
+                <th>命中</th>
+                <th>新低日</th>
+                <th class="num">新低/RSI</th>
+                <th>倒锤日</th>
+                <th class="num">量比</th>
+                <th>MACD金叉</th>
+                <th>MA5/20金叉</th>
+                <th class="num">跨度</th>
+                <th class="num">距金叉</th>
+              </tr>
+            </thead>
+            <tbody id="s7Body">
+              <tr><td colspan="14" class="table-empty">加载中…（全市场扫描约需 25 秒）</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="breadth-note" id="s7Note">共用前置：沪深北全 A、剔除 ST/停牌、历史 ≥80 根；MA5&gt;MA20 且 DIF&gt;DEA；DIF=EMA12−EMA26、DEA=EMA9(DIF)、RSI6 用 α=1/6 Wilder；该次 MACD 金叉前 16 日无 DIF&gt;DEA，MA 金叉前 20 日无 MA5&gt;MA20。规则1 倒锤三段式：20 日内倒锤、RSI6&lt;15、上影≥2×实体且≥0.5×振幅、实体≤0.4×振幅、最高&lt;前一日最低、量≥前日1.45倍、次日再新低、新低前30日无 MACD 金叉、MACD 金叉晚于新低、MA 金叉晚于 MACD、MA 金叉在近 5 日且跨度≤40 日。规则2 背离先行：45 根内最低且低于此前 60 根最低、RSI6 底背离且两低点均&lt;50、新低前 10 日 DIF&lt;DEA、新低日量≥前日1.45倍、MACD 金叉在新低后 30 根内、MA 金叉在其后，MA 金叉在近 5 日且跨度≤40 日。</p>
+      </article>
+    </div>
+
     <section class="section" id="about">
       <div class="section-head">
         <div>
@@ -431,6 +472,7 @@
           <li><b>战法4口径：</b>近 40 个交易日最大连续涨停 ≥2 天（按主板 10%、双创 20% 识别，不复权）；区间起点收盘至区间最高价涨幅 ≥70% 且最高价早于今日；今日最低价跌破但收盘站上 30 日线；今日前 6 个交易日每日最低价均不低于当日 30 日线；剔除 ST、北交所、上市不足 60 日新股。</li>
           <li><b>宝丰隆口径：</b>近 20 个交易日累计涨停 ≥2 次（非连续）；最新价 ÷ 区间最高收盘 −1 ≤ −8%；今日涨幅 &gt;0.5%；最近一次涨停不在最近 3 个交易日内；剔除 ST/*ST 与北交所；价格不复权。</li>
           <li><b>战法6 W底口径：</b>30 日窗口 + 二底近 5 日 + 一底 ≥8 日前最低摆动低点 + 底部抬高；叠加间隔 10–26 日、抬高 0.5–6%、中反弹 8–25%、二底缩量 ≤1.1、现价距二底 ≤15%；距颈 =（颈线÷现价−1），负值即已破颈。</li>
+          <li><b>战法7 口径：</b>规则1 倒锤三段式与规则2 背离先行共用前置（MA5&gt;MA20、DIF&gt;DEA、MACD 首金 16 日、MA 首金 20 日），互不要求对方形态；同股两套都满足标「双规则」，按 MA 金叉距今日排序。</li>
           <li><b>成交额对比：</b>交易时段内与上一交易日同一时刻的累计成交额比较；收盘后与上一交易日全天成交额比较。</li>
           <li><b>免责声明：</b>行情为公开数据、通常延迟约 15 秒，仅用于信息展示，不构成任何投资建议。</li>
         </ul>

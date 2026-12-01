@@ -1171,6 +1171,286 @@ function strategy4() {
   });
 }
 
+function emaSeries(values, period) {
+  const k = 2 / (period + 1);
+  const out = [];
+  let prev = null;
+  values.forEach((v, i) => {
+    prev = i === 0 ? v : prev + k * (v - prev);
+    out.push(prev);
+  });
+  return out;
+}
+
+function maSeries(values, period) {
+  return values.map((v, i) => {
+    if (i < period - 1) return null;
+    let s = 0;
+    for (let j = i - period + 1; j <= i; j += 1) s += values[j];
+    return s / period;
+  });
+}
+
+function rsiWilder(closes, period) {
+  const alpha = 1 / period;
+  const out = new Array(closes.length).fill(null);
+  let gain = 0;
+  let loss = 0;
+  for (let i = 1; i < closes.length; i += 1) {
+    const d = closes[i] - closes[i - 1];
+    const g = d > 0 ? d : 0;
+    const l = d < 0 ? -d : 0;
+    if (i <= period) {
+      gain += g / period;
+      loss += l / period;
+    } else {
+      gain = gain + alpha * (g - gain);
+      loss = loss + alpha * (l - loss);
+    }
+    if (i >= period) {
+      const total = gain + loss;
+      out[i] = total === 0 ? 50 : (gain / total) * 100;
+    }
+  }
+  return out;
+}
+
+function strategy7() {
+  return cached("strategy7", 900000, async () => {
+    const rows = await scanMarket();
+    const indexK = await klineFromSina("000001", 1, "101", 30).catch(() =>
+      klineFromTencent("000001", 1, "101", 30)
+    );
+    const dates = parseBars(indexK.klines).map((b) => b.date);
+    const signalDate = dates[dates.length - 1];
+
+    const universe = [];
+    rows.forEach((r) => {
+      const code = String(r.code || "");
+      const name = r.name || "";
+      if (!code || !name) return;
+      if (/ST|退/i.test(name)) return;
+      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+      universe.push({ code, name, market: m == null ? 0 : m });
+    });
+
+    const hits = [];
+    const diagnostics = [];
+    const reasonStats = {};
+    const bump = (k) => {
+      reasonStats[k] = (reasonStats[k] || 0) + 1;
+    };
+    const diag = (c, reason) => diagnostics.push({ code: c.code, name: c.name, reason });
+
+    await mapLimit(universe, 14, async (c) => {
+      let bars;
+      try {
+        const data = await klineFromSina(c.code, c.market, "101", 160).catch(() =>
+          klineFromTencent(c.code, c.market, "101", 160)
+        );
+        bars = parseBars(data.klines);
+      } catch (err) {
+        return;
+      }
+      const n = bars.length;
+      if (n < 80) {
+        bump("历史不足80根");
+        return;
+      }
+      const last = bars[n - 1];
+      if (last.date !== signalDate) {
+        bump("停牌/无最新K线");
+        return;
+      }
+      const closes = bars.map((b) => b.close);
+      const lows = bars.map((b) => b.low);
+      const highs = bars.map((b) => b.high);
+      const vols = bars.map((b) => b.volume);
+      const ema12 = emaSeries(closes, 12);
+      const ema26 = emaSeries(closes, 26);
+      const dif = closes.map((v, i) => ema12[i] - ema26[i]);
+      const dea = emaSeries(dif, 9);
+      const ma5 = maSeries(closes, 5);
+      const ma20 = maSeries(closes, 20);
+      const rsi = rsiWilder(closes, 6);
+
+      const macdCross = [];
+      const maCross = [];
+      for (let i = 1; i < n; i += 1) {
+        if (dif[i] > dea[i] && dif[i - 1] <= dea[i - 1]) macdCross.push(i);
+        if (ma5[i] != null && ma20[i] != null && ma5[i] > ma20[i] && ma5[i - 1] <= ma20[i - 1]) {
+          maCross.push(i);
+        }
+      }
+      const lastMa = maCross.length ? maCross[maCross.length - 1] : -1;
+      if (lastMa < 0 || n - 1 - lastMa > 4) {
+        bump("5/20金叉不在近5日");
+        return;
+      }
+      for (let j = Math.max(1, lastMa - 20); j < lastMa; j += 1) {
+        if (ma5[j] != null && ma20[j] != null && ma5[j] > ma20[j]) {
+          bump("MA非首金");
+          diag(c, "MA 金叉非首金");
+          return;
+        }
+      }
+      if (!(ma5[n - 1] > ma20[n - 1] && dif[n - 1] > dea[n - 1])) {
+        bump("非多头(DIF/MA)");
+        return;
+      }
+      const firstMacd = (idx) => {
+        for (let j = Math.max(1, idx - 16); j < idx; j += 1) {
+          if (dif[j] > dea[j]) return false;
+        }
+        return true;
+      };
+
+      // ---- 规则2：背离先行 ----
+      let rule2 = null;
+      let lowIdx = -1;
+      for (let i = n - 1; i >= Math.max(60, n - 45); i -= 1) {
+        let isMin = true;
+        for (let j = i - 44; j <= i; j += 1) {
+          if (j >= 0 && lows[j] < lows[i]) {
+            isMin = false;
+            break;
+          }
+        }
+        if (!isMin) continue;
+        let lower = true;
+        for (let j = i - 60; j < i; j += 1) {
+          if (lows[j] <= lows[i]) {
+            lower = false;
+            break;
+          }
+        }
+        if (lower) {
+          lowIdx = i;
+          break;
+        }
+      }
+      if (lowIdx >= 0) {
+        let diverged = false;        for (let j = lowIdx - 25; j <= lowIdx - 4; j += 1) {
+          if (j < 1 || rsi[j] == null) continue;
+          const isLocal = rsi[j] <= rsi[j - 1] && rsi[j] <= rsi[j + 1];
+          if (!isLocal) continue;
+          if (lows[lowIdx] < lows[j] && rsi[lowIdx] > rsi[j] && rsi[lowIdx] < 50 && rsi[j] < 50) {
+            diverged = true;
+            break;
+          }
+        }
+        let dDown = true;
+        for (let j = Math.max(1, lowIdx - 10); j < lowIdx; j += 1) {
+          if (dif[j] >= dea[j]) {
+            dDown = false;
+            break;
+          }
+        }
+        const volSurge = vols[lowIdx] >= vols[lowIdx - 1] * 1.45;
+        if (!diverged) bump("规则2:无底背离");
+        else if (!dDown) bump("规则2:新低前10日DIF未全程<DEA");
+        else if (!volSurge) bump("规则2:新低日未放量1.45倍");
+        if (diverged && dDown && volSurge) {
+          let mc = -1;
+          macdCross.forEach((i) => {
+            if (i >= lowIdx && i <= lowIdx + 30) mc = i;
+          });
+          if (mc > 0 && firstMacd(mc) && lastMa >= mc && lastMa - lowIdx <= 40) {
+            rule2 = {
+              lowDate: bars[lowIdx].date,
+              low: lows[lowIdx],
+              rsi: rsi[lowIdx],
+              volRatio: vols[lowIdx] / vols[lowIdx - 1],
+              macdCrossDate: bars[mc].date,
+              fromLow: lowIdx
+            };
+          }
+        }
+      }
+      if (lowIdx < 0) bump("规则2:45日内无新低");
+
+      // ---- 规则1：倒锤三段式 ----
+      let rule1 = null;
+      for (let k = n - 3; k >= Math.max(1, n - 20); k -= 1) {
+        const b = bars[k];
+        const body = Math.abs(b.close - b.open);
+        const range = b.high - b.low;
+        const upper = b.high - Math.max(b.open, b.close);
+        if (range <= 0) continue;
+        if (!(rsi[k] != null && rsi[k] < 15)) continue;
+        if (!(upper >= 2 * body && upper >= 0.5 * range && body <= 0.4 * range)) continue;
+        if (!(b.high < bars[k - 1].low)) continue;
+        if (!(vols[k] >= vols[k - 1] * 1.45)) continue;
+        if (!(lows[k + 1] < lows[k])) continue;
+        let clean = true;
+        for (let j = Math.max(1, k + 1 - 30); j <= k; j += 1) {
+          if (macdCross.indexOf(j) >= 0) {
+            clean = false;
+            break;
+          }
+        }
+        if (!clean) continue;
+        let mc = -1;
+        macdCross.forEach((i) => {
+          if (i >= k + 2 && i <= k + 31) mc = i;
+        });
+        if (!(mc > 0 && firstMacd(mc))) continue;
+        if (!(lastMa >= mc && lastMa - (k + 1) <= 40)) continue;
+        rule1 = {
+          hammerDate: b.date,
+          lowDate: bars[k + 1].date,
+          low: lows[k + 1],
+          rsi: rsi[k],
+          volRatio: vols[k] / vols[k - 1],
+          macdCrossDate: bars[mc].date,
+          fromLow: k + 1
+        };
+        break;
+      }
+
+      if (!rule1) bump("规则1:无合格倒锤");
+      if (!rule1 && !rule2) return;
+      const base = rule1 || rule2;
+      hits.push({
+        code: c.code,
+        name: c.name,
+        close: last.close,
+        pct: (last.close / bars[n - 2].close - 1) * 100,
+        rule: rule1 && rule2 ? "双规则" : rule1 ? "规则1" : "规则2",
+        lowDate: base.lowDate,
+        low: base.low,
+        hammerDate: rule1 ? rule1.hammerDate : null,
+        rsi: rule1 ? rule1.rsi : rule2.rsi,
+        volRatio: base.volRatio,
+        macdCrossDate: base.macdCrossDate,
+        maCrossDate: bars[lastMa].date,
+        span: lastMa - base.fromLow,
+        daysSinceMa: n - 1 - lastMa,
+        signalDate
+      });
+    });
+
+    hits.sort((a, b) => {
+      if (a.daysSinceMa !== b.daysSinceMa) return a.daysSinceMa - b.daysSinceMa;
+      const rank = { 双规则: 0, 规则2: 1, 规则1: 2 };
+      return rank[a.rule] - rank[b.rule];
+    });
+
+    return {
+      signalDate,
+      universe: universe.length,
+      hits: hits.slice(0, 200),
+      reasonStats,
+      diagnostics: diagnostics.slice(0, 10),
+      ruleCounts: {
+        both: hits.filter((h) => h.rule === "双规则").length,
+        r1: hits.filter((h) => h.rule === "规则1").length,
+        r2: hits.filter((h) => h.rule === "规则2").length
+      }
+    };
+  });
+}
+
 function strategy6() {
   return cached("strategy6", 900000, async () => {
     const rows = await scanMarket();
@@ -1746,6 +2026,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/strategy4") data = await strategy4();
     else if (p === "/api/strategy5") data = await strategy5();
     else if (p === "/api/strategy6") data = await strategy6();
+    else if (p === "/api/strategy7") data = await strategy7();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };

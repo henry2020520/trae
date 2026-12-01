@@ -627,3 +627,13 @@ body {
 .table th.sortable:hover { color: #fff; }
 .spark-cell { width: 88px; }
 .spark { display: block; }
+.rule-tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: #a9b7ff;
+  background: rgba(109, 139, 255, 0.16);
+  border: 1px solid rgba(126, 145, 190, 0.22);
+}
+.rule-tag.both { color: #ffd479; background: rgba(255, 196, 107, 0.14); border-color: rgba(255, 196, 107, 0.35); }
