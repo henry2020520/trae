@@ -6,7 +6,8 @@
     stats: null,
     sectors: [],
     ladder: null,
-    rankType: "gainers",
+    strategy: null,
+    s1Mode: "all",
     failures: {},
     busy: {},
     updatedAt: null
@@ -17,7 +18,7 @@
     { key: "stats", every: 60000, run: loadStats },
     { key: "sectors", every: 60000, run: loadSectors },
     { key: "ladder", every: 90000, run: loadLadder },
-    { key: "rank", every: 30000, run: loadRank }
+    { key: "strategy", every: 120000, run: loadStrategy }
   ];
 
   /* ---------------- 基础工具 ---------------- */
@@ -194,15 +195,17 @@
   function renderStats() {
     var s = state.stats;
     if (!s) return;
-    $("upCount").textContent = s.up;
-    $("downCount").textContent = s.down;
-    $("flatCount").textContent = s.flat;
+    var live = (s.up || 0) + (s.down || 0) + (s.flat || 0);
+    var showLive = live >= 100;
+    $("upCount").textContent = showLive ? s.up : "--";
+    $("downCount").textContent = showLive ? s.down : "--";
+    $("flatCount").textContent = showLive ? s.flat : "--";
     $("limitUp").textContent = s.limitUp;
     $("limitDown").textContent = s.limitDown;
     $("broken").textContent = s.broken;
 
-    var total = (s.up || 0) + (s.down || 0) + (s.flat || 0);
-    if (total > 0) {
+    var total = live;
+    if (showLive) {
       $("segUp").style.width = ((s.up / total) * 100).toFixed(2) + "%";
       $("segFlat").style.width = (((s.flat || 0) / total) * 100).toFixed(2) + "%";
       $("segDown").style.width = ((s.down / total) * 100).toFixed(2) + "%";
@@ -210,6 +213,11 @@
         "上涨占比 " + ((s.up / total) * 100).toFixed(1) + "% · 涨停占比 " +
         ((s.limitUp / total) * 100).toFixed(2) + "% · 共 " + (s.total || total) + " 只" +
         ((s.suspended || 0) > 0 ? "（停牌 " + s.suspended + " 只）" : "");
+    } else if (s.stale) {
+      $("segUp").style.width = "0%";
+      $("segFlat").style.width = "0%";
+      $("segDown").style.width = "0%";
+      $("breadthNote").textContent = "开盘前：涨跌家数待开盘后更新；涨跌停、炸板与成交额为上一交易日数据。";
     }
 
     $("turnover").textContent = fmtAmount(s.amount);
@@ -222,7 +230,8 @@
       deltaEl.textContent = fmtSignedAmount(s.delta) + "（" + fmtPct(s.deltaPct) + "）";
       deltaEl.className = s.delta >= 0 ? "up-text" : "down-text";
     }
-    $("statsMeta").textContent = "截至 " + (s.asOf || "--") + " · " + (s.sessionDate || "");
+    $("statsMeta").textContent = "截至 " + (s.asOf || "--") + " · " + (s.sessionDate || "") +
+      (s.stale ? " · 开盘前快照" : "");
   }
 
   /* ---------------- 行业板块 ---------------- */
@@ -293,39 +302,81 @@
     }).join("");
   }
 
-  /* ---------------- 选股榜单 ---------------- */
-  function loadRank() {
-    return guard("rank", function () {
-      return getJSON("/api/rank?type=" + encodeURIComponent(state.rankType)).then(function (data) {
-        renderRank((data && data.diff) || []);
+  /* ---------------- 战法1 ---------------- */
+  function loadStrategy() {
+    return guard("strategy", function () {
+      return getJSON("/api/strategy1").then(function (data) {
+        state.strategy = data;
+        renderStrategy();
         touchUpdated();
       });
     });
   }
 
-  function renderRank(rows) {
-    var body = $("rankBody");
-    if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="10" class="table-empty">暂无榜单数据</td></tr>';
-      return;
+  function fmtHands(v) {
+    var n = num(v);
+    if (n == null) return "--";
+    if (n >= 1e4) return (n / 1e4).toFixed(2) + "万手";
+    return n.toFixed(0) + "手";
+  }
+
+  function renderStrategy() {
+    var data = state.strategy;
+    if (!data) return;
+    var hits = data.hits || [];
+    var mode = state.s1Mode || "all";
+    var shown = mode === "all" ? hits : hits.filter(function (h) {
+      return h.modes.indexOf(Number(mode)) !== -1;
+    });
+
+    $("s1Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
+    $("s1Scope").textContent = "候选 " + data.candidates + " 只 · 涨停池 " + poolLabel(data.poolSource) +
+      " · 窗口 " + (data.windowDates || []).join("~");
+
+    var body = $("s1Body");
+    if (!shown.length) {
+      body.innerHTML = '<tr><td colspan="10" class="table-empty">' +
+        (hits.length ? "当前模式暂无命中" : "战法1 今日暂无命中") + "</td></tr>";
+    } else {
+      body.innerHTML = shown.map(function (h, i) {
+        return "<tr>" +
+          '<td class="col-idx">' + (i + 1) + "</td>" +
+          "<td>" + esc(h.code) + "</td>" +
+          '<td class="stock-name">' + esc(h.name) + "</td>" +
+          '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
+          '<td class="num">' + fmtPrice(h.close) + "</td>" +
+          '<td class="num">' + fmtHands(h.volume) + "</td>" +
+          '<td class="num">' + (num(h.volRatio) == null ? "--" : num(h.volRatio).toFixed(1) + "%") + "</td>" +
+          "<td>" + esc(h.baseDate || "--") + "</td>" +
+          '<td class="num">' + fmtPrice(h.baseClose) + "</td>" +
+          "<td>" + h.modes.map(function (m) { return '<span class="mode-badge">' + m + "</span>"; }).join("") + "</td>" +
+          "</tr>";
+      }).join("");
     }
-    body.innerHTML = rows.map(function (r, i) {
-      var cls = chgClass(r.f3);
-      var code = esc(r.f12);
-      var market = Number(r.f13) || 0;
-      return '<tr data-code="' + code + '" data-market="' + market + '">' +
-        '<td class="col-idx">' + (i + 1) + "</td>" +
-        "<td>" + code + "</td>" +
-        '<td class="stock-name">' + esc(r.f14 || "--") + "</td>" +
-        '<td class="num">' + fmtPrice(r.f2) + "</td>" +
-        '<td class="num ' + cls + '">' + fmtPct(r.f3) + "</td>" +
-        '<td class="num ' + cls + '">' + (num(r.f4) != null && r.f4 > 0 ? "+" : "") + fmtPrice(r.f4) + "</td>" +
-        '<td class="num">' + fmtAmount(r.f6) + "</td>" +
-        '<td class="num">' + (num(r.f8) == null ? "--" : num(r.f8).toFixed(2) + "%") + "</td>" +
-        '<td class="num">' + (num(r.f9) == null ? "--" : num(r.f9).toFixed(2)) + "</td>" +
-        '<td class="num">' + (num(r.f7) == null ? "--" : num(r.f7).toFixed(2) + "%") + "</td>" +
-        "</tr>";
-    }).join("");
+
+    var extra = $("s1Extra");
+    var diag = data.diagnostics || [];
+    if (!hits.length && diag.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<div class="diag-head">最接近的候选（未完全达标）</div>' +
+        '<div class="diag-list">' + diag.map(function (d) {
+          return '<div class="diag-item"><b>' + esc(d.name) + "</b><span>" + esc(d.code) + "</span>" +
+            '<span class="' + chgClass(d.pct) + '">' + fmtPct(d.pct) + "</span>" +
+            '<em>' + esc(d.reason) + (num(d.volRatio) == null ? "" : "（量能比 " + num(d.volRatio).toFixed(1) + "%）") + "</em></div>";
+        }).join("") + "</div>";
+    } else if (!hits.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<p class="breadth-note">今日无个股满足全部条件，已如实报告。</p>';
+    } else {
+      extra.hidden = true;
+      extra.innerHTML = "";
+    }
+  }
+
+  function poolLabel(source) {
+    if (source === "eastmoney") return "东方财富";
+    if (source === "10jqka") return "同花顺";
+    return "全市场快照";
   }
 
   /* ---------------- 时间与状态 ---------------- */
@@ -379,15 +430,14 @@
       refreshAll();
     });
 
-    $("rankTabs").addEventListener("click", function (e) {
-      var btn = e.target.closest("button[data-rank]");
+    $("modeTabs").addEventListener("click", function (e) {
+      var btn = e.target.closest("button[data-mode]");
       if (!btn || btn.classList.contains("active")) return;
-      Array.prototype.forEach.call($("rankTabs").children, function (b) {
+      Array.prototype.forEach.call($("modeTabs").children, function (b) {
         b.classList.toggle("active", b === btn);
       });
-      state.rankType = btn.getAttribute("data-rank");
-      $("rankBody").innerHTML = '<tr><td colspan="10" class="table-empty">加载榜单数据…</td></tr>';
-      loadRank();
+      state.s1Mode = btn.getAttribute("data-mode");
+      renderStrategy();
     });
 
     var menu = $("menuBtn");
@@ -430,7 +480,7 @@
     loadStats();
     loadSectors();
     loadLadder();
-    loadRank();
+    loadStrategy();
   }
 
   function init() {

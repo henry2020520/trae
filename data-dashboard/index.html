@@ -30,7 +30,7 @@
       </a>
       <a class="nav-item" href="#screener" data-nav>
         <svg viewBox="0 0 24 24"><path d="M3 5h18v2H3V5Zm2 5h14v2H5v-2Zm3 5h8v2H8v-2Z"/></svg>
-        选股榜单
+        战法1
       </a>
 
       <p class="nav-label">参考</p>
@@ -180,25 +180,26 @@
       </article>
     </section>
 
-    <!-- ============ 模块三：选股榜单 ============ -->
+    <!-- ============ 模块三：战法1 ============ -->
     <section class="section" id="screener">
       <div class="section-head">
         <div>
-          <h2>选股榜单</h2>
-          <p>涨幅、跌幅、成交额、换手率实时排行</p>
+          <h2>战法1 · 涨停回踩缩量</h2>
+          <p>近 8 个交易日内涨停 → 随后回调收阴 → 缩量 → 不破涨停日低点</p>
         </div>
-        <span class="module-tag">榜单</span>
+        <span class="module-tag" id="s1Meta">加载中…</span>
       </div>
 
       <article class="panel">
         <div class="table-toolbar">
-          <div class="tabs" id="rankTabs">
-            <button class="active" data-rank="gainers">涨幅榜</button>
-            <button data-rank="losers">跌幅榜</button>
-            <button data-rank="amount">成交额榜</button>
-            <button data-rank="turnover">换手率榜</button>
+          <div class="tabs" id="modeTabs">
+            <button class="active" data-mode="all">全部</button>
+            <button data-mode="1">模式1</button>
+            <button data-mode="2">模式2</button>
+            <button data-mode="3">模式3</button>
+            <button data-mode="4">模式4</button>
           </div>
-          <span class="muted">每 30 秒自动刷新</span>
+          <span class="muted" id="s1Scope">--</span>
         </div>
         <div class="table-wrap">
           <table class="table">
@@ -207,20 +208,21 @@
                 <th class="col-idx">#</th>
                 <th>代码</th>
                 <th>名称</th>
-                <th class="num">最新价</th>
-                <th class="num">涨跌幅</th>
-                <th class="num">涨跌额</th>
-                <th class="num">成交额</th>
-                <th class="num">换手率</th>
-                <th class="num">市盈率</th>
-                <th class="num">振幅</th>
+                <th class="num">信号日涨跌</th>
+                <th class="num">收盘价</th>
+                <th class="num">成交量</th>
+                <th class="num">量能比</th>
+                <th>涨停日</th>
+                <th class="num">涨停日收盘</th>
+                <th>命中模式</th>
               </tr>
             </thead>
-            <tbody id="rankBody">
-              <tr><td colspan="10" class="table-empty">加载榜单数据…</td></tr>
+            <tbody id="s1Body">
+              <tr><td colspan="10" class="table-empty">加载战法1名单…</td></tr>
             </tbody>
           </table>
         </div>
+        <div class="s1-extra" id="s1Extra" hidden></div>
       </article>
     </section>
 
@@ -235,7 +237,7 @@
         <ul>
           <li><b>数据来源：</b>腾讯证券行情（指数、个股实时行情、日 K）与新浪财经（全市场快照、行业板块、榜单），由本服务的同源接口代理并缓存后提供给页面。</li>
           <li><b>涨跌停口径：</b>按各板块涨跌幅限制计算——主板 10%、创业板/科创板 20%、北交所 30%、主板 ST 5%；炸板指当日最高价触及涨停价但当前未封板的个股。</li>
-          <li><b>连板天数：</b>按前复权日 K 从最近交易日向前逐日判断是否收于涨停价，连续天数即为板数；首板为 1 天。</li>
+          <li><b>战法1口径：</b>信号日往前 8 个交易日内出现过涨停（主板 ≥9.7%，创业板/科创板 ≥19.4%），取最后一个涨停日为基准；信号日收阴且收盘价低于涨停日收盘价；涨停日之后至信号日的最低价始终高于涨停日最低价；再按四套缩量口径（前 1 日 50%、前 4 日均量 50%、前 1 日 60%、前 2 日均量 50%）独立命中并标注组合。</li>
           <li><b>成交额对比：</b>交易时段内与上一交易日同一时刻的累计成交额比较；收盘后与上一交易日全天成交额比较。</li>
           <li><b>免责声明：</b>行情为公开数据、通常延迟约 15 秒，仅用于信息展示，不构成任何投资建议。</li>
         </ul>

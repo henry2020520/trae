@@ -39,6 +39,7 @@ const MIME = {
 
 /* ---------------- 缓存 ---------------- */
 const cache = new Map();
+let lastGoodStats = null;
 
 function cached(key, ttl, producer) {
   const hit = cache.get(key);
@@ -366,7 +367,7 @@ function computeStats() {
     const delta = amount != null && prevAmount != null ? amount - prevAmount : null;
     limitUps.sort((a, b) => b.pct - a.pct);
 
-    return {
+    const result = {
       up,
       down,
       flat,
@@ -385,8 +386,267 @@ function computeStats() {
       asOf: `${pad2(Math.floor(quoteMinutes / 60))}:${pad2(quoteMinutes % 60)}`,
       limitUps
     };
+
+    const live = result.up + result.down + result.flat;
+    if (live < 100) {
+      result.stale = true;
+      try {
+        const counts = await Promise.all([
+          emPoolCount("ZT", sessionDate),
+          emPoolCount("DT", sessionDate),
+          emPoolCount("ZB", sessionDate)
+        ]);
+        if (counts[0] != null) result.limitUp = counts[0];
+        if (counts[1] != null) result.limitDown = counts[1];
+        if (counts[2] != null) result.broken = counts[2];
+      } catch (err) {
+        /* 保持原值 */
+      }
+      if (lastGoodStats) return Object.assign({}, lastGoodStats, { stale: true });
+      return result;
+    }
+    lastGoodStats = result;
+    return result;
   });
 }
+
+/* ---------------- 战法1：涨停后缩量回踩 ---------------- */
+function parseBars(klines) {
+  return klines
+    .map((line) => String(line).split(","))
+    .filter((p) => p.length > 5)
+    .map((p) => ({
+      date: p[0],
+      close: toNum(p[2]),
+      low: toNum(p[4]),
+      volume: toNum(p[5])
+    }))
+    .filter((b) => b.close != null && b.low != null && b.volume != null);
+}
+
+async function emPoolCount(kind, date) {
+  const day = String(date).replace(/-/g, "");
+  return cached(`pool:cnt:${kind}:${day}`, 3600000, async () => {
+    const url =
+      `https://push2ex.eastmoney.com/getTopic${kind}Pool?ut=7eea3edcaed734bea9cbfc24409ed989` +
+      `&dpt=wz.ztzt&Pageindex=0&pagesize=1&sort=fbt:asc&date=${day}`;
+    const buf = await fetchBuffer(url, 10000, { referer: "https://quote.eastmoney.com/" });
+    const json = JSON.parse(buf.toString("utf8"));
+    if (!json || !json.data) return null;
+    return typeof json.data.tc === "number" ? json.data.tc : null;
+  });
+}
+
+async function fetchEmPool(date) {
+  const day = String(date).replace(/-/g, "");
+  return cached(`pool:em:${day}`, 3600000, async () => {
+    const url =
+      "https://push2ex.eastmoney.com/getTopicZTPool?ut=7eea3edcaed734bea9cbfc24409ed989" +
+      `&dpt=wz.ztzt&Pageindex=0&pagesize=500&sort=fbt:asc&date=${day}`;
+    const buf = await fetchBuffer(url, 12000, { referer: "https://quote.eastmoney.com/" });
+    const json = JSON.parse(buf.toString("utf8"));
+    const pool = (json && json.data && json.data.pool) || [];
+    return pool.map((x) => ({ code: String(x.c), name: x.n }));
+  });
+}
+
+async function fetchThsPool(date) {  const day = String(date).replace(/-/g, "");
+  return cached(`pool:ths:${day}`, 3600000, async () => {
+    const url =
+      "https://data.10jqka.com.cn/dataapi/limit_up/limit_up_pool?page=1&limit=500" +
+      "&field=199112,10,9001,330323,330324,330325,9002,330329,133971,133970,1968584,3475914,9003,9004" +
+      `&filter=HS,GEM2STAR&order_field=330324&order_type=0&date=${day}`;
+    const buf = await fetchBuffer(url, 12000, {
+      referer: "https://data.10jqka.com.cn/datacenterph/limitup/limtupInfo.html"
+    });
+    const json = JSON.parse(buf.toString("utf8"));
+    const info = (json && json.data && json.data.info) || [];
+    return info.map((x) => ({ code: String(x.code), name: x.name }));
+  });
+}
+
+function isBoardExcluded(code, name) {
+  if (/^(4|8|9)/.test(code)) return true;
+  if (/ST|退/i.test(name || "")) return true;
+  return false;
+}
+
+function limitThreshold(code) {
+  return /^(30|68)/.test(code) ? 19.4 : 9.7;
+}
+
+function strategy1() {
+  return cached("strategy1", 180000, async () => {
+    const stats = await computeStats();
+    const snapshot = new Map();
+    const rows = await scanMarket();
+    let liveRows = 0;
+    rows.forEach((r) => {
+      if (toNum(r.trade)) liveRows += 1;
+      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+      snapshot.set(String(r.code), {
+        name: r.name,
+        pct: toNum(r.changepercent),
+        price: toNum(r.trade),
+        market: m == null ? 0 : m
+      });
+    });
+    const snapshotValid = liveRows > 100;
+
+    const indexK = await klineFromSina("000001", 1, "101", 25).catch(() =>
+      klineFromTencent("000001", 1, "101", 25)
+    );
+    const dates = parseBars(indexK.klines).map((b) => b.date);
+    const signalIdx = dates.length - 1;
+    const signalDate = dates[signalIdx];
+    const windowDates = dates.slice(Math.max(0, signalIdx - 8), signalIdx);
+    const winSet = new Set(windowDates);
+
+    let poolSource = "eastmoney";
+    let pool = new Map();
+    const emSets = await Promise.all(windowDates.map((d) => fetchEmPool(d).catch(() => [])));
+    emSets.forEach((list) => list.forEach((x) => pool.set(x.code, x.name)));
+    if (pool.size < 30) {
+      poolSource = "10jqka";
+      pool = new Map();
+      const thsSets = await Promise.all(windowDates.map((d) => fetchThsPool(d).catch(() => [])));
+      thsSets.forEach((list) => list.forEach((x) => pool.set(x.code, x.name)));
+    }
+
+    let candidates = [];
+    if (pool.size >= 30) {
+      pool.forEach((name, code) => {
+        const snap = snapshot.get(code);
+        const cleanName = (snap && snap.name) || name;
+        if (isBoardExcluded(code, cleanName)) return;
+        if (snapshotValid && snap && snap.pct != null && snap.pct >= 0) return;
+        const market = /^6/.test(code) ? 1 : snap && snap.market != null ? snap.market : 0;
+        candidates.push({ code, name: cleanName, market, pct: snap ? snap.pct : null });
+      });
+    } else {
+      if (!snapshotValid) throw new Error("涨停池数据暂不可用，请稍后重试");
+      poolSource = "snapshot";
+      rows.forEach((r) => {
+        const code = String(r.code || "");
+        const pct = toNum(r.changepercent);
+        const amount = toNum(r.amount);
+        const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+        if (pct == null || pct >= 0) return;
+        if (isBoardExcluded(code, r.name)) return;
+        if (!amount || amount < 1e7) return;
+        candidates.push({ code, name: r.name, market: m == null ? 0 : m, pct });
+      });
+      candidates = candidates.slice(0, 500);
+    }
+
+    const hits = [];
+    const diagnostics = [];
+    const reasonStats = {};
+
+    await mapLimit(candidates, 8, async (c) => {
+      let bars;
+      try {
+        const data = await klineFromSina(c.code, c.market, "101", 25).catch(() =>
+          klineFromTencent(c.code, c.market, "101", 25)
+        );
+        bars = parseBars(data.klines);
+      } catch (err) {
+        return;
+      }
+      if (bars.length < 3) return;
+      const last = bars[bars.length - 1];
+      if (last.date !== signalDate) {
+        reasonStats["停牌/无最新行情"] = (reasonStats["停牌/无最新行情"] || 0) + 1;
+        return;
+      }
+      const sigPct = (last.close / bars[bars.length - 2].close - 1) * 100;
+      if (!(sigPct < 0)) {
+        reasonStats["当日未收阴"] = (reasonStats["当日未收阴"] || 0) + 1;
+        return;
+      }
+      let baseIdx = -1;
+      for (let i = 1; i < bars.length; i += 1) {
+        if (!winSet.has(bars[i].date)) continue;
+        const p = (bars[i].close / bars[i - 1].close - 1) * 100;
+        if (p >= limitThreshold(c.code)) baseIdx = i;
+      }
+      if (baseIdx < 0) {
+        reasonStats["窗口内无涨停"] = (reasonStats["窗口内无涨停"] || 0) + 1;
+        return;
+      }
+      if (!(last.close < bars[baseIdx].close)) {
+        reasonStats["未回调"] = (reasonStats["未回调"] || 0) + 1;
+        diagnostics.push({ code: c.code, name: c.name, reason: "未回调", pct: sigPct });
+        return;
+      }
+      let minLow = Infinity;
+      for (let i = baseIdx + 1; i < bars.length; i += 1) {
+        if (bars[i].low < minLow) minLow = bars[i].low;
+      }
+      if (!(minLow > bars[baseIdx].low)) {
+        reasonStats["跌破涨停日低点"] = (reasonStats["跌破涨停日低点"] || 0) + 1;
+        diagnostics.push({ code: c.code, name: c.name, reason: "跌破涨停日低点", pct: sigPct });
+        return;
+      }
+      const vol = last.volume;
+      const prev = bars[bars.length - 2].volume;
+      const avg = (n) => {
+        let sum = 0;
+        let cnt = 0;
+        for (let i = bars.length - 1 - n; i <= bars.length - 2; i += 1) {
+          if (i >= 0) {
+            sum += bars[i].volume;
+            cnt += 1;
+          }
+        }
+        return cnt ? sum / cnt : 0;
+      };
+      const modes = [];
+      if (prev > 0 && vol <= prev * 0.5) modes.push(1);
+      if (avg(4) > 0 && vol <= avg(4) * 0.5) modes.push(2);
+      if (prev > 0 && vol <= prev * 0.6) modes.push(3);
+      if (avg(2) > 0 && vol <= avg(2) * 0.5) modes.push(4);
+      if (!modes.length) {
+        reasonStats["缩量不达标"] = (reasonStats["缩量不达标"] || 0) + 1;
+        diagnostics.push({
+          code: c.code,
+          name: c.name,
+          reason: "缩量不达标",
+          pct: sigPct,
+          volRatio: prev > 0 ? (vol / prev) * 100 : null
+        });
+        return;
+      }
+      hits.push({
+        code: c.code,
+        market: c.market,
+        name: c.name,
+        pct: sigPct,
+        close: last.close,
+        volume: vol,
+        volRatio: prev > 0 ? (vol / prev) * 100 : null,
+        baseDate: bars[baseIdx].date,
+        baseClose: bars[baseIdx].close,
+        modes
+      });
+    });
+
+    hits.sort((a, b) => b.modes.length - a.modes.length || (a.volRatio || 999) - (b.volRatio || 999));
+    diagnostics.sort((a, b) => (a.volRatio || 999) - (b.volRatio || 999));
+
+    return {
+      signalDate,
+      windowDates,
+      poolSource,
+      candidates: candidates.length,
+      hits: hits.slice(0, 120),
+      reasonStats,
+      diagnostics: diagnostics.slice(0, 10),
+      updatedAt: stats.asOf
+    };
+  });
+}
+
 
 function stripStats(stats) {
   const copy = Object.assign({}, stats);
@@ -657,6 +917,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/market/sectors") data = await handleSectors();
     else if (p === "/api/market/stats") data = await computeStats().then(stripStats);
     else if (p === "/api/ladder") data = await computeLadder();
+    else if (p === "/api/strategy1") data = await strategy1();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };
