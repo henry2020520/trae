@@ -562,6 +562,24 @@ async function fetchThsPool(date) {  const day = String(date).replace(/-/g, "");
   });
 }
 
+async function fetchEmZtStreaks(date) {
+  const day = String(date).replace(/-/g, "");
+  return cached(`pool:ztlbc:${day}`, 60000, async () => {
+    const url =
+      "https://push2ex.eastmoney.com/getTopicZTPool?ut=7eea3edcaed734bea9cbfc24409ed989" +
+      `&dpt=wz.ztzt&Pageindex=0&pagesize=1000&sort=fbt:asc&date=${day}`;
+    const buf = await fetchBuffer(url, 12000, { referer: "https://quote.eastmoney.com/" });
+    const json = JSON.parse(buf.toString("utf8"));
+    const pool = (json && json.data && json.data.pool) || [];
+    const map = new Map();
+    pool.forEach((x) => {
+      const lbc = toNum(x && x.lbc);
+      if (x && x.c != null && lbc != null) map.set(String(x.c), lbc);
+    });
+    return map;
+  });
+}
+
 function isBoardExcluded(code, name) {
   if (/^(4|8|9)/.test(code)) return true;
   if (/ST|退/i.test(name || "")) return true;
@@ -2067,6 +2085,7 @@ function computeLadder() {
     const stats = await computeStats();
     const sessionDate = stats.sessionDate;
     const stocks = stats.limitUps.slice(0, 400);
+    const lbcMap = await fetchEmZtStreaks(sessionDate).catch(() => new Map());
     const results = [];
 
     await mapLimit(stocks, 6, async (s) => {
@@ -2076,19 +2095,26 @@ function computeLadder() {
           klineFromSina(s.code, s.market, "101", 25)
         );
         const bars = parseKlineRows(data.klines).filter((b) => b.close != null);
-        if (bars.length >= 2 && bars[bars.length - 1].date === sessionDate) {
-          let count = 0;
-          for (let i = bars.length - 1; i >= 1; i -= 1) {
+        if (bars.length >= 2) {
+          let idx = bars.length - 1;
+          if (bars[idx].date === sessionDate) idx -= 1;
+          for (let i = idx; i >= 1; i -= 1) {
             const upPrice = limitUpPrice(bars[i - 1].close, s.ratio);
-            if (bars[i].close >= upPrice - 0.005) count += 1;
+            if (bars[i].close >= upPrice - 0.005) streak += 1;
             else break;
           }
-          streak = Math.max(count, 1);
         }
       } catch (err) {
         streak = 1;
       }
-      results.push({ code: s.code, market: s.market, name: s.name, pct: s.pct, streak });
+      const lbc = lbcMap.get(String(s.code));
+      results.push({
+        code: s.code,
+        market: s.market,
+        name: s.name,
+        pct: s.pct,
+        streak: lbc != null ? lbc : streak
+      });
     });
 
     const groups = new Map();
