@@ -10,6 +10,7 @@
     strategy2: null,
     strategy3: null,
     strategy4: null,
+    strategy5: null,
     currentStrategy: "s1",
     s1Mode: "all",
     failures: {},
@@ -561,6 +562,61 @@
     }
   }
 
+  /* ---------------- 宝丰隆 ---------------- */
+  function loadStrategy5() {
+    $("s5Meta").textContent = "全市场扫描中…";
+    return guard("strategy5", function () {
+      return getJSON("/api/strategy5", 150000).then(function (data) {
+        state.strategy5 = data;
+        renderStrategy5();
+        touchUpdated();
+      });
+    });
+  }
+
+  function renderStrategy5() {
+    var data = state.strategy5;
+    if (!data) return;
+    var hits = data.hits || [];
+    $("s5Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
+    $("s5Scope").textContent = "窗口 " + (data.windowStart || "--") + " 起 20 日 · 全市场 " + data.universe + " 只";
+
+    var body = $("s5Body");
+    if (!hits.length) {
+      body.innerHTML = '<tr><td colspan="10" class="table-empty">宝丰隆 信号日暂无命中</td></tr>';
+    } else {
+      body.innerHTML = hits.map(function (h, i) {
+        return "<tr>" +
+          '<td class="col-idx">' + (i + 1) + "</td>" +
+          "<td>" + esc(h.code) + "</td>" +
+          '<td class="stock-name">' + esc(h.name) + "</td>" +
+          '<td class="num">' + fmtPrice(h.close) + "</td>" +
+          '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
+          '<td class="num">' + h.limitCount + " 次</td>" +
+          '<td class="num">' + fmtPrice(h.maxClose) + "</td>" +
+          '<td class="num down-text">' + num(h.drawdown).toFixed(1) + "%</td>" +
+          "<td>" + esc(h.lastLimitDate || "--") + "</td>" +
+          "<td>" + (h.sealed ? "涨停" : "走强未封板") + "</td>" +
+          "</tr>";
+      }).join("");
+    }
+
+    var extra = $("s5Extra");
+    var diag = data.diagnostics || [];
+    if (!hits.length && diag.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<div class="diag-head">最接近的候选（未完全达标）</div>' +
+        '<div class="diag-list">' + diag.map(function (d) {
+          return '<div class="diag-item"><b>' + esc(d.name) + "</b><span>" + esc(d.code) + "</span>" +
+            '<span class="' + chgClass(d.pct) + '">' + fmtPct(d.pct) + "</span>" +
+            '<em>' + esc(d.reason) + "（回调 " + num(d.drawdown).toFixed(1) + "%）</em></div>";
+        }).join("") + "</div>";
+    } else {
+      extra.hidden = true;
+      extra.innerHTML = "";
+    }
+  }
+
   /* ---------------- 时间与状态 ---------------- */
   function touchUpdated() {
     var now = shanghaiNow();
@@ -634,9 +690,11 @@
       $("s2Panel").hidden = key !== "s2";
       $("s3Panel").hidden = key !== "s3";
       $("s4Panel").hidden = key !== "s4";
+      $("s5Panel").hidden = key !== "s5";
       if (key === "s2" && !state.strategy2) loadStrategy2();
       if (key === "s3" && !state.strategy3) loadStrategy3();
       if (key === "s4" && !state.strategy4) loadStrategy4();
+      if (key === "s5" && !state.strategy5) loadStrategy5();
     });
 
     var menu = $("menuBtn");
@@ -683,6 +741,7 @@
     if (state.strategy2) loadStrategy2();
     if (state.strategy3) loadStrategy3();
     if (state.strategy4) loadStrategy4();
+    if (state.strategy5) loadStrategy5();
   }
 
   function init() {

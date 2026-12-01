@@ -1171,6 +1171,123 @@ function strategy4() {
   });
 }
 
+function strategy5() {
+  return cached("strategy5", 900000, async () => {
+    const stats = await computeStats();
+    const rows = await scanMarket();
+    const indexK = await klineFromSina("000001", 1, "101", 30).catch(() =>
+      klineFromTencent("000001", 1, "101", 30)
+    );
+    const dates = parseBars(indexK.klines).map((b) => b.date);
+    const signalDate = dates[dates.length - 1];
+    const windowDates = dates.slice(-20);
+
+    const universe = [];
+    rows.forEach((r) => {
+      const code = String(r.code || "");
+      const name = r.name || "";
+      if (!code || !name) return;
+      if (/ST/i.test(name)) return;
+      if (/^(8|4|9)/.test(code)) return;
+      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+      universe.push({ code, name, market: m == null ? 0 : m });
+    });
+
+    const hits = [];
+    const diagnostics = [];
+    const reasonStats = {};
+    const bump = (key) => {
+      reasonStats[key] = (reasonStats[key] || 0) + 1;
+    };
+    const diag = (c, reason, extra) =>
+      diagnostics.push(Object.assign({ code: c.code, name: c.name, reason }, extra || {}));
+
+    await mapLimit(universe, 14, async (c) => {
+      let bars;
+      try {
+        const data = await klineFromSina(c.code, c.market, "101", 45).catch(() =>
+          klineFromTencent(c.code, c.market, "101", 45)
+        );
+        bars = parseBars(data.klines);
+      } catch (err) {
+        return;
+      }
+      const n = bars.length;
+      if (n < 25) {
+        bump("上市不足25日");
+        return;
+      }
+      const last = bars[n - 1];
+      if (last.date !== signalDate) {
+        bump("停牌/无最新行情");
+        return;
+      }
+      const lim = limitThreshold(c.code);
+      const pct = (last.close / bars[n - 2].close - 1) * 100;
+      if (!(pct > 0.5)) {
+        bump("今日涨幅不足0.5%");
+        return;
+      }
+
+      const winStart = Math.max(1, n - 20);
+      let limitCount = 0;
+      let lastLimitDate = null;
+      let lastLimitIdx = -1;
+      let maxClose = -Infinity;
+      for (let i = winStart; i < n; i += 1) {
+        if (bars[i].close > maxClose) maxClose = bars[i].close;
+        const p = (bars[i].close / bars[i - 1].close - 1) * 100;
+        if (p >= lim - 0.2) {
+          limitCount += 1;
+          lastLimitDate = bars[i].date;
+          lastLimitIdx = i;
+        }
+      }
+      if (limitCount < 2) {
+        bump("20日内涨停不足2次");
+        return;
+      }
+      const drawdown = (last.close / maxClose - 1) * 100;
+      if (!(drawdown <= -8)) {
+        bump("未回调8%");
+        diag(c, "未回调8%", { drawdown, pct });
+        return;
+      }
+      if (lastLimitIdx >= n - 3) {
+        bump("近3日出现涨停");
+        diag(c, "近3日出现涨停", { drawdown, pct });
+        return;
+      }
+
+      hits.push({
+        code: c.code,
+        name: c.name,
+        close: last.close,
+        pct,
+        limitCount,
+        maxClose,
+        drawdown,
+        lastLimitDate,
+        sealed: pct >= lim - 0.2,
+        signalDate
+      });
+    });
+
+    hits.sort((a, b) => a.drawdown - b.drawdown || b.limitCount - a.limitCount);
+    diagnostics.sort((a, b) => (a.drawdown || 0) - (b.drawdown || 0));
+
+    return {
+      signalDate,
+      windowStart: windowDates[0],
+      universe: universe.length,
+      hits: hits.slice(0, 200),
+      reasonStats,
+      diagnostics: diagnostics.slice(0, 10),
+      updatedAt: stats.asOf
+    };
+  });
+}
+
 function stripStats(stats) {  const copy = Object.assign({}, stats);
   delete copy.limitUps;
   return copy;
@@ -1443,6 +1560,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/strategy2") data = await strategy2();
     else if (p === "/api/strategy3") data = await strategy3();
     else if (p === "/api/strategy4") data = await strategy4();
+    else if (p === "/api/strategy5") data = await strategy5();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };
