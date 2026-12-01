@@ -193,6 +193,7 @@
       <div class="strategy-tabs" id="strategyTabs">
         <button class="active" data-strategy="s1">战法1 · 涨停回踩缩量</button>
         <button data-strategy="s2">战法2 · N 字结构</button>
+        <button data-strategy="s3">战法3 · 深跌首叉</button>
       </div>
 
       <div id="s1Panel">
@@ -269,6 +270,39 @@
       </div>
     </section>
 
+    <div id="s3Panel" hidden>
+      <article class="panel">
+        <div class="table-toolbar">
+          <span class="muted" id="s3Meta">加载中…</span>
+          <span class="muted" id="s3Scope">--</span>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="col-idx">#</th>
+                <th>代码</th>
+                <th>名称</th>
+                <th class="num">收盘价</th>
+                <th class="num">今日涨幅</th>
+                <th class="num">年高后回撤</th>
+                <th class="num">区间最高</th>
+                <th class="num">区间最低</th>
+                <th class="num">MA5</th>
+                <th class="num">MA20</th>
+                <th>金叉日</th>
+              </tr>
+            </thead>
+            <tbody id="s3Body">
+              <tr><td colspan="11" class="table-empty">加载战法3名单…（全市场扫描约需 20–60 秒）</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="s1-extra" id="s3Extra" hidden></div>
+        <p class="breadth-note" id="s3Note">年高后回撤 &gt;30% → 最近 4 个交易日内 MA5 上穿 MA20 且当日仍在 MA20 上方 → 前 20 日 MA 首叉 → MACD（12/26/9）当前金叉且前 16 日首叉；剔除 ST 与北交所。</p>
+      </article>
+    </div>
+
     <section class="section" id="about">
       <div class="section-head">
         <div>
@@ -281,6 +315,7 @@
           <li><b>数据来源：</b>腾讯证券行情（指数、个股实时行情、日 K）与新浪财经（全市场快照、行业板块、榜单），由本服务的同源接口代理并缓存后提供给页面。</li>
           <li><b>涨跌停口径：</b>按各板块涨跌幅限制计算——主板 10%、创业板/科创板 20%、北交所 30%、主板 ST 5%；炸板指当日最高价触及涨停价但当前未封板的个股。</li>
           <li><b>战法1口径：</b>信号日往前 8 个交易日内出现过涨停（主板 ≥9.7%，创业板/科创板 ≥19.4%），取最后一个涨停日为基准；信号日收阴且收盘价低于涨停日收盘价；涨停日之后至信号日的最低价始终高于涨停日最低价；再按四套缩量口径（前 1 日 50%、前 4 日均量 50%、前 1 日 60%、前 2 日均量 50%）独立命中并标注组合。</li>
+          <li><b>战法3口径：</b>前复权日线 250 个交易日区间：区间最高价起至最新交易日最低价的回撤 &gt;30%（用日内 high/low）；MA5 上穿 MA20 发生在最近 4 个交易日且当日 MA5 仍在 MA20 上方；该次金叉往前 20 个交易日内 MA5 不得高于 MA20；MACD（12/26/9，EMA）当前 DIF&gt;DEA 且该次金叉往前 16 个交易日内 DIF 不得高于 DEA；剔除 ST 与北交所。</li>
           <li><b>成交额对比：</b>交易时段内与上一交易日同一时刻的累计成交额比较；收盘后与上一交易日全天成交额比较。</li>
           <li><b>免责声明：</b>行情为公开数据、通常延迟约 15 秒，仅用于信息展示，不构成任何投资建议。</li>
         </ul>

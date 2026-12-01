@@ -8,6 +8,7 @@
     ladder: null,
     strategy: null,
     strategy2: null,
+    strategy3: null,
     currentStrategy: "s1",
     s1Mode: "all",
     failures: {},
@@ -107,9 +108,9 @@
   }
 
   /* ---------------- 网络 ---------------- */
-  function getJSON(path) {
+  function getJSON(path, timeoutMs) {
     var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, 45000);
+    var timer = setTimeout(function () { controller.abort(); }, timeoutMs || 45000);
     return fetch(path, { signal: controller.signal, headers: { Accept: "application/json" } })
       .then(function (res) {
         return res.json().catch(function () { return null; }).then(function (body) {
@@ -442,6 +443,65 @@
     }
   }
 
+  /* ---------------- 战法3 ---------------- */
+  function loadStrategy3() {
+    $("s3Meta").textContent = "全市场扫描中，约需 20–60 秒…";
+    return guard("strategy3", function () {
+      return getJSON("/api/strategy3", 150000).then(function (data) {
+        state.strategy3 = data;
+        renderStrategy3();
+        touchUpdated();
+      });
+    });
+  }
+
+  function renderStrategy3() {
+    var data = state.strategy3;
+    if (!data) return;
+    var hits = data.hits || [];
+    $("s3Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
+    $("s3Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST 与北交所）";
+
+    var body = $("s3Body");
+    if (!hits.length) {
+      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法3 信号日暂无命中</td></tr>';
+    } else {
+      body.innerHTML = hits.map(function (h, i) {
+        return "<tr>" +
+          '<td class="col-idx">' + (i + 1) + "</td>" +
+          "<td>" + esc(h.code) + "</td>" +
+          '<td class="stock-name">' + esc(h.name) + "</td>" +
+          '<td class="num">' + fmtPrice(h.close) + "</td>" +
+          '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
+          '<td class="num up-text">' + num(h.drawdown).toFixed(1) + "%</td>" +
+          '<td class="num">' + fmtPrice(h.yearHigh) + "</td>" +
+          '<td class="num">' + fmtPrice(h.yearLow) + "</td>" +
+          '<td class="num">' + fmtPrice(h.ma5) + "</td>" +
+          '<td class="num">' + fmtPrice(h.ma20) + "</td>" +
+          "<td>" + esc(h.crossDate || "--") + "</td>" +
+          "</tr>";
+      }).join("");
+    }
+
+    var extra = $("s3Extra");
+    var diag = data.diagnostics || [];
+    if (!hits.length && diag.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<div class="diag-head">最接近的候选（未完全达标）</div>' +
+        '<div class="diag-list">' + diag.map(function (d) {
+          return '<div class="diag-item"><b>' + esc(d.name) + "</b><span>" + esc(d.code) + "</span>" +
+            '<span class="' + chgClass(d.pct) + '">' + fmtPct(d.pct) + "</span>" +
+            '<em>' + esc(d.reason) + "（年高后回撤 " + num(d.drawdown).toFixed(1) + "%）</em></div>";
+        }).join("") + "</div>";
+    } else if (!hits.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<p class="breadth-note">今日无个股满足全部条件，已如实报告。</p>';
+    } else {
+      extra.hidden = true;
+      extra.innerHTML = "";
+    }
+  }
+
   /* ---------------- 时间与状态 ---------------- */
   function touchUpdated() {
     var now = shanghaiNow();
@@ -513,7 +573,9 @@
       state.currentStrategy = key;
       $("s1Panel").hidden = key !== "s1";
       $("s2Panel").hidden = key !== "s2";
+      $("s3Panel").hidden = key !== "s3";
       if (key === "s2" && !state.strategy2) loadStrategy2();
+      if (key === "s3" && !state.strategy3) loadStrategy3();
     });
 
     var menu = $("menuBtn");
@@ -558,6 +620,7 @@
     loadLadder();
     loadStrategy();
     if (state.strategy2) loadStrategy2();
+    if (state.strategy3) loadStrategy3();
   }
 
   function init() {

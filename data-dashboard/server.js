@@ -848,8 +848,193 @@ function strategy2() {
 }
 
 
-function stripStats(stats) {
-  const copy = Object.assign({}, stats);
+function smaAt(values, n, i) {
+  if (i - n + 1 < 0) return null;
+  let sum = 0;
+  for (let k = i - n + 1; k <= i; k += 1) sum += values[k];
+  return sum / n;
+}
+
+function emaSeries(values, period) {
+  const k = 2 / (period + 1);
+  const out = [];
+  let prev = values[0];
+  values.forEach((v, i) => {
+    prev = i === 0 ? v : v * k + prev * (1 - k);
+    out.push(prev);
+  });
+  return out;
+}
+
+function strategy3() {
+  return cached("strategy3", 1800000, async () => {
+    const stats = await computeStats();
+    const rows = await scanMarket();
+    const indexK = await klineFromSina("000001", 1, "101", 12).catch(() =>
+      klineFromTencent("000001", 1, "101", 12)
+    );
+    const dates = parseBars(indexK.klines).map((b) => b.date);
+    const signalDate = dates[dates.length - 1];
+
+    const universe = [];
+    rows.forEach((r) => {
+      const code = String(r.code || "");
+      const name = r.name || "";
+      if (!code || !name) return;
+      if (/ST/i.test(name)) return;
+      if (/^(8|4|9)/.test(code)) return;
+      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+      universe.push({ code, name, market: m == null ? 0 : m });
+    });
+
+    const hits = [];
+    const diagnostics = [];
+    const reasonStats = {};
+    const bump = (key) => {
+      reasonStats[key] = (reasonStats[key] || 0) + 1;
+    };
+    const diag = (c, reason, extra) =>
+      diagnostics.push(Object.assign({ code: c.code, name: c.name, reason }, extra || {}));
+
+    await mapLimit(universe, 14, async (c) => {
+      let bars;
+      try {
+        const data = await klineFromTencent(c.code, c.market, "101", 320).catch(() =>
+          klineFromSina(c.code, c.market, "101", 250)
+        );
+        bars = parseBars(data.klines);
+      } catch (err) {
+        return;
+      }
+      const n = bars.length;
+      if (n < 60) {
+        bump("上市不足60日");
+        return;
+      }
+      const last = bars[n - 1];
+      if (last.date !== signalDate) {
+        bump("停牌/无最新行情");
+        return;
+      }
+
+      const start = Math.max(0, n - 250);
+      let hi = -Infinity;
+      let hiIdx = start;
+      for (let i = start; i < n; i += 1) {
+        if (bars[i].high > hi) {
+          hi = bars[i].high;
+          hiIdx = i;
+        }
+      }
+      let lo = Infinity;
+      for (let i = hiIdx + 1; i < n; i += 1) {
+        if (bars[i].low < lo) lo = bars[i].low;
+      }
+      if (!isFinite(lo)) {
+        bump("年内新高无回撤");
+        return;
+      }
+      const drawdown = ((hi - lo) / hi) * 100;
+      const pct = (last.close / bars[n - 2].close - 1) * 100;
+      if (!(drawdown > 30)) {
+        bump("回撤不足30%");
+        return;
+      }
+
+      const closes = bars.map((b) => b.close);
+      const ma5 = [];
+      const ma20 = [];
+      for (let i = 0; i < n; i += 1) {
+        ma5.push(smaAt(closes, 5, i));
+        ma20.push(smaAt(closes, 20, i));
+      }
+      let crossIdx = -1;
+      for (let i = Math.max(1, n - 4); i < n; i += 1) {
+        if (ma5[i] == null || ma20[i] == null || ma5[i - 1] == null) continue;
+        if (ma5[i] > ma20[i] && ma5[i - 1] <= ma20[i - 1]) crossIdx = i;
+      }
+      if (crossIdx < 0) {
+        bump("近4日无MA5上穿MA20");
+        return;
+      }
+      if (!(ma5[n - 1] > ma20[n - 1])) {
+        bump("MA5已回落MA20下方");
+        diag(c, "MA5已回落MA20下方", { drawdown, pct });
+        return;
+      }
+      if (crossIdx < 20) {
+        bump("样本不足");
+        return;
+      }
+      let maPrior = false;
+      for (let j = crossIdx - 20; j < crossIdx; j += 1) {
+        if (ma5[j] > ma20[j]) maPrior = true;
+      }
+      if (maPrior) {
+        bump("MA20日内非首叉");
+        diag(c, "MA20日内非首叉", { drawdown, pct });
+        return;
+      }
+
+      const ema12 = emaSeries(closes, 12);
+      const ema26 = emaSeries(closes, 26);
+      const dif = closes.map((_, i) => ema12[i] - ema26[i]);
+      const dea = emaSeries(dif, 9);
+      if (!(dif[n - 1] > dea[n - 1])) {
+        bump("MACD当前未金叉");
+        diag(c, "MACD当前未金叉", { drawdown, pct });
+        return;
+      }
+      let macdCross = -1;
+      for (let i = 1; i < n; i += 1) {
+        if (dif[i] > dea[i] && dif[i - 1] <= dea[i - 1]) macdCross = i;
+      }
+      if (macdCross < 0) {
+        bump("MACD无金叉");
+        return;
+      }
+      let macdPrior = false;
+      for (let j = Math.max(0, macdCross - 16); j < macdCross; j += 1) {
+        if (dif[j] > dea[j]) macdPrior = true;
+      }
+      if (macdPrior) {
+        bump("MACD16日内非首叉");
+        diag(c, "MACD16日内非首叉", { drawdown, pct });
+        return;
+      }
+
+      hits.push({
+        code: c.code,
+        name: c.name,
+        close: last.close,
+        pct,
+        drawdown,
+        yearHigh: hi,
+        yearLow: lo,
+        ma5: ma5[n - 1],
+        ma20: ma20[n - 1],
+        crossDate: bars[crossIdx].date,
+        dif: dif[n - 1],
+        dea: dea[n - 1],
+        signalDate
+      });
+    });
+
+    hits.sort((a, b) => b.drawdown - a.drawdown);
+    diagnostics.sort((a, b) => b.drawdown - a.drawdown);
+
+    return {
+      signalDate,
+      universe: universe.length,
+      hits: hits.slice(0, 120),
+      reasonStats,
+      diagnostics: diagnostics.slice(0, 10),
+      updatedAt: stats.asOf
+    };
+  });
+}
+
+function stripStats(stats) {  const copy = Object.assign({}, stats);
   delete copy.limitUps;
   return copy;
 }
@@ -1119,6 +1304,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/ladder") data = await computeLadder();
     else if (p === "/api/strategy1") data = await strategy1();
     else if (p === "/api/strategy2") data = await strategy2();
+    else if (p === "/api/strategy3") data = await strategy3();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };
