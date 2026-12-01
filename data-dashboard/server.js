@@ -471,22 +471,19 @@ function serveStatic(req, res, pathname) {
       });
     }
     const ext = path.extname(resolved).toLowerCase();
-    const headers = {
-      "Content-Type": MIME[ext] || "application/octet-stream",
-      "Content-Length": stat.size,
-      "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600",
-      "X-Content-Type-Options": "nosniff"
-    };
-    if (req.method === "HEAD") {
-      res.writeHead(200, headers);
-      return res.end();
-    }
-    fs.createReadStream(resolved)
-      .on("error", () => {
-        if (!res.headersSent) res.writeHead(500);
-        res.end();
-      })
-      .pipe(res);
+    fs.readFile(resolved, (readErr, buf) => {
+      if (readErr) {
+        res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end("Internal Server Error");
+      }
+      res.writeHead(200, {
+        "Content-Type": MIME[ext] || "application/octet-stream",
+        "Content-Length": buf.length,
+        "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff"
+      });
+      res.end(req.method === "HEAD" ? undefined : buf);
+    });
   });
 }
 
