@@ -9,6 +9,7 @@
     strategy: null,
     strategy2: null,
     strategy3: null,
+    strategy4: null,
     currentStrategy: "s1",
     s1Mode: "all",
     failures: {},
@@ -502,6 +503,64 @@
     }
   }
 
+  /* ---------------- 战法4 ---------------- */
+  function loadStrategy4() {
+    $("s4Meta").textContent = "全市场扫描中，约需 20–60 秒…";
+    return guard("strategy4", function () {
+      return getJSON("/api/strategy4", 150000).then(function (data) {
+        state.strategy4 = data;
+        renderStrategy4();
+        touchUpdated();
+      });
+    });
+  }
+
+  function renderStrategy4() {
+    var data = state.strategy4;
+    if (!data) return;
+    var hits = data.hits || [];
+    $("s4Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
+    $("s4Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST、北交所、新股）";
+
+    var body = $("s4Body");
+    if (!hits.length) {
+      body.innerHTML = '<tr><td colspan="10" class="table-empty">战法4 信号日暂无命中</td></tr>';
+    } else {
+      body.innerHTML = hits.map(function (h, i) {
+        return "<tr>" +
+          '<td class="col-idx">' + (i + 1) + "</td>" +
+          "<td>" + esc(h.code) + "</td>" +
+          '<td class="stock-name">' + esc(h.name) + "</td>" +
+          '<td class="num">' + fmtPrice(h.close) + "</td>" +
+          '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
+          '<td class="num">' + h.maxRun + " 板</td>" +
+          '<td class="num up-text">' + num(h.rise).toFixed(1) + "%</td>" +
+          "<td>" + esc(h.highDate || "--") + "</td>" +
+          '<td class="num down-text">' + num(h.pullback).toFixed(1) + "%</td>" +
+          '<td class="num">' + fmtPrice(h.ma30) + "</td>" +
+          "</tr>";
+      }).join("");
+    }
+
+    var extra = $("s4Extra");
+    var diag = data.diagnostics || [];
+    if (!hits.length && diag.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<div class="diag-head">最接近的候选（未完全达标）</div>' +
+        '<div class="diag-list">' + diag.map(function (d) {
+          return '<div class="diag-item"><b>' + esc(d.name) + "</b><span>" + esc(d.code) + "</span>" +
+            '<span class="' + chgClass(d.pct) + '">' + fmtPct(d.pct) + "</span>" +
+            '<em>' + esc(d.reason) + "（拉升 " + num(d.rise).toFixed(0) + "%，距高 " + num(d.pullback).toFixed(0) + "%）</em></div>";
+        }).join("") + "</div>";
+    } else if (!hits.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<p class="breadth-note">今日无个股满足全部条件，已如实报告。</p>';
+    } else {
+      extra.hidden = true;
+      extra.innerHTML = "";
+    }
+  }
+
   /* ---------------- 时间与状态 ---------------- */
   function touchUpdated() {
     var now = shanghaiNow();
@@ -574,8 +633,10 @@
       $("s1Panel").hidden = key !== "s1";
       $("s2Panel").hidden = key !== "s2";
       $("s3Panel").hidden = key !== "s3";
+      $("s4Panel").hidden = key !== "s4";
       if (key === "s2" && !state.strategy2) loadStrategy2();
       if (key === "s3" && !state.strategy3) loadStrategy3();
+      if (key === "s4" && !state.strategy4) loadStrategy4();
     });
 
     var menu = $("menuBtn");
@@ -621,6 +682,7 @@
     loadStrategy();
     if (state.strategy2) loadStrategy2();
     if (state.strategy3) loadStrategy3();
+    if (state.strategy4) loadStrategy4();
   }
 
   function init() {

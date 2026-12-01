@@ -1034,6 +1034,143 @@ function strategy3() {
   });
 }
 
+function strategy4() {
+  return cached("strategy4", 1800000, async () => {
+    const stats = await computeStats();
+    const rows = await scanMarket();
+    const indexK = await klineFromSina("000001", 1, "101", 12).catch(() =>
+      klineFromTencent("000001", 1, "101", 12)
+    );
+    const dates = parseBars(indexK.klines).map((b) => b.date);
+    const signalDate = dates[dates.length - 1];
+
+    const universe = [];
+    rows.forEach((r) => {
+      const code = String(r.code || "");
+      const name = r.name || "";
+      if (!code || !name) return;
+      if (/ST/i.test(name)) return;
+      if (/^(8|4|9)/.test(code)) return;
+      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+      universe.push({ code, name, market: m == null ? 0 : m });
+    });
+
+    const hits = [];
+    const diagnostics = [];
+    const reasonStats = {};
+    const bump = (key) => {
+      reasonStats[key] = (reasonStats[key] || 0) + 1;
+    };
+    const diag = (c, reason, extra) =>
+      diagnostics.push(Object.assign({ code: c.code, name: c.name, reason }, extra || {}));
+
+    await mapLimit(universe, 14, async (c) => {
+      let bars;
+      try {
+        const data = await klineFromSina(c.code, c.market, "101", 140).catch(() =>
+          klineFromTencent(c.code, c.market, "101", 140)
+        );
+        bars = parseBars(data.klines);
+      } catch (err) {
+        return;
+      }
+      const n = bars.length;
+      if (n < 60) {
+        bump("上市不足60日");
+        return;
+      }
+      const last = bars[n - 1];
+      if (last.date !== signalDate) {
+        bump("停牌/无最新行情");
+        return;
+      }
+      const lim = limitThreshold(c.code);
+
+      const ma30 = [];
+      const closes30 = bars.map((b) => b.close);
+      for (let i = 0; i < n; i += 1) ma30.push(smaAt(closes30, 30, i));
+
+      const start40 = Math.max(1, n - 41);
+      let maxRun = 0;
+      let run = 0;
+      for (let i = start40; i < n; i += 1) {
+        const pct = (bars[i].close / bars[i - 1].close - 1) * 100;
+        run = pct >= lim - 0.45 ? run + 1 : 0;
+        if (run > maxRun) maxRun = run;
+      }
+      const pct = (last.close / bars[n - 2].close - 1) * 100;
+      if (maxRun < 2) {
+        bump("40日内连板不足2天");
+        return;
+      }
+
+      let hi = -Infinity;
+      let hiIdx = -1;
+      for (let i = start40; i < n; i += 1) {
+        if (bars[i].high > hi) {
+          hi = bars[i].high;
+          hiIdx = i;
+        }
+      }
+      if (hiIdx < 0 || hiIdx >= n - 1) {
+        bump("最高价未早于今日");
+        return;
+      }
+      const baseClose = bars[start40].close;
+      const rise = ((hi - baseClose) / baseClose) * 100;
+      const pullback = ((hi - last.close) / hi) * 100;
+      if (!(rise >= 70)) {
+        bump("区间拉升不足70%");
+        return;
+      }
+
+      if (!(ma30[n - 1] != null)) {
+        bump("30日线数据不足");
+        return;
+      }
+      if (!(last.low < ma30[n - 1] && last.close > ma30[n - 1])) {
+        bump("今日未跌破收回30日线");
+        diag(c, "今日未企稳30日线", { rise, pullback, pct });
+        return;
+      }
+      let hold = true;
+      for (let i = n - 7; i < n - 1; i += 1) {
+        if (!(bars[i].low >= ma30[i])) hold = false;
+      }
+      if (!hold) {
+        bump("前6日未守住30日线");
+        diag(c, "前6日未守住30日线", { rise, pullback, pct });
+        return;
+      }
+
+      hits.push({
+        code: c.code,
+        name: c.name,
+        close: last.close,
+        pct,
+        maxRun,
+        rise,
+        pullback,
+        highDate: bars[hiIdx].date,
+        ma30: ma30[n - 1],
+        signalDate
+      });
+    });
+
+    hits.sort((a, b) => b.rise - a.rise);
+    diagnostics.sort((a, b) => b.rise - a.rise);
+
+    return {
+      signalDate,
+      universe: universe.length,
+      hits: hits.slice(0, 120),
+      reasonStats,
+      diagnostics: diagnostics.slice(0, 10),
+      updatedAt: stats.asOf
+    };
+  });
+}
+
 function stripStats(stats) {  const copy = Object.assign({}, stats);
   delete copy.limitUps;
   return copy;
@@ -1305,6 +1442,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/strategy1") data = await strategy1();
     else if (p === "/api/strategy2") data = await strategy2();
     else if (p === "/api/strategy3") data = await strategy3();
+    else if (p === "/api/strategy4") data = await strategy4();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };
