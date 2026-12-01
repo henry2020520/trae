@@ -509,7 +509,7 @@
 
     var body = $("s3Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法3 信号日暂无命中</td></tr>';
+      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法4 信号日暂无命中</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
@@ -568,7 +568,7 @@
 
     var body = $("s4Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="10" class="table-empty">战法4 信号日暂无命中</td></tr>';
+      body.innerHTML = '<tr><td colspan="10" class="table-empty">战法3 信号日暂无命中</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
