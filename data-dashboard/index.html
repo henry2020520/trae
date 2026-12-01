@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Nova 运营数据看板</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
+<meta name="description" content="Nova Markets — 实时 A 股行情看板：指数总览、K 线分析、选股榜单。数据来源东方财富。" />
+<title>Nova Markets · A股行情看板</title>
 <link rel="stylesheet" href="assets/styles.css" />
 </head>
 <body>
@@ -13,46 +13,43 @@
     <div class="brand">
       <div class="brand-mark">N</div>
       <div class="brand-text">
-        <strong>Nova</strong>
-        <span>运营中心</span>
+        <strong>Nova Markets</strong>
+        <span>行情终端</span>
       </div>
     </div>
 
     <nav class="nav">
-      <p class="nav-label">总览</p>
-      <a class="nav-item active" href="#overview">
+      <p class="nav-label">行情</p>
+      <a class="nav-item active" href="#market" data-nav>
         <svg viewBox="0 0 24 24"><path d="M4 13h6V4H4v9Zm0 7h6v-5H4v5Zm10 0h6v-9h-6v9Zm0-16v5h6V4h-6Z"/></svg>
-        数据总览
+        市场总览
       </a>
-      <a class="nav-item" href="#revenue">
-        <svg viewBox="0 0 24 24"><path d="M3 17h4v4H3v-4Zm7-6h4v10h-4V11Zm7-7h4v17h-4V4Z"/></svg>
-        营收分析
+      <a class="nav-item" href="#kline" data-nav>
+        <svg viewBox="0 0 24 24"><path d="M7 3h2v3h2v12H9v3H7v-3H5V6h2V3Zm10 4h2v10h-2v4h-2v-4h-2V7h2V4h2v3Z"/></svg>
+        K线分析
       </a>
-      <a class="nav-item" href="#channels">
-        <svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Zm0 7.8L4.2 6 12 2.2 19.8 6 12 9.8ZM2 17l10 5 10-5-2.1-1.05L12 19.7 4.1 15.95 2 17Z"/></svg>
-        渠道来源
-      </a>
-      <a class="nav-item" href="#orders">
-        <svg viewBox="0 0 24 24"><path d="M7 4h10a2 2 0 0 1 2 2v14l-3-2-2 2-2-2-2 2-3-2V6a2 2 0 0 1 2-2Zm0 2v12.8l1-.7 2 1.35 2-1.35 2 1.35 1-.7V6H7Z"/></svg>
-        订单明细
+      <a class="nav-item" href="#screener" data-nav>
+        <svg viewBox="0 0 24 24"><path d="M3 5h18v2H3V5Zm2 5h14v2H5v-2Zm3 5h8v2H8v-2Z"/></svg>
+        选股榜单
       </a>
 
-      <p class="nav-label">管理</p>
-      <a class="nav-item" href="#activity">
+      <p class="nav-label">参考</p>
+      <a class="nav-item" href="#about" data-nav>
         <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-2h2v2Zm0-4h-2V7h2v6Z"/></svg>
-        动态日志
-      </a>
-      <a class="nav-item" href="#settings">
-        <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8.4 4c0-.5-.05-1-.13-1.47l2.03-1.58-2-3.46-2.4.96a8.2 8.2 0 0 0-2.54-1.47L14.5 3h-5l-.36 2.98c-.93.34-1.8.83-2.54 1.47l-2.4-.96-2 3.46 2.03 1.58a8.2 8.2 0 0 0 0 2.94L2.2 16.05l2 3.46 2.4-.96c.74.64 1.61 1.13 2.54 1.47L9.5 23h5l.36-2.98a8.2 8.2 0 0 0 2.54-1.47l2.4.96 2-3.46-2.03-1.58c.08-.47.13-.97.13-1.47Z"/></svg>
-        设置
+        数据说明
       </a>
     </nav>
 
     <div class="sidebar-card">
-      <div class="ring"><span>82%</span></div>
-      <div>
-        <strong>本月目标</strong>
-        <p>距离 300 万营收还差 54 万</p>
+      <div class="source-row">
+        <span class="pulse"></span>
+        <div>
+          <strong>实时行情</strong>
+          <p>腾讯证券 · 新浪财经</p>
+        </div>
+      </div>
+      <div class="source-meta">
+        <span>行情延迟</span><b>约 15 秒</b>
       </div>
     </div>
   </aside>
@@ -63,146 +60,191 @@
         <svg viewBox="0 0 24 24"><path d="M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z"/></svg>
       </button>
       <div class="page-heading">
-        <h1>数据总览</h1>
+        <h1>A股行情看板</h1>
         <p id="today"></p>
       </div>
       <div class="topbar-actions">
-        <div class="segmented" id="rangeSwitch">
-          <button class="active" data-range="12m">近 12 月</button>
-          <button data-range="30d">近 30 天</button>
-          <button data-range="7d">近 7 天</button>
-        </div>
-        <button class="icon-btn" aria-label="通知">
-          <svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.3-6.77V3a1.7 1.7 0 0 0-3.4 0v1.23A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>
-          <span class="dot"></span>
+        <span class="market-pill" id="marketStatus">--</span>
+        <span class="update-time" id="updateTime">数据加载中…</span>
+        <button class="icon-btn" id="refreshBtn" aria-label="刷新">
+          <svg viewBox="0 0 24 24"><path d="M12 6V3L8 7l4 4V8a4 4 0 1 1-4 4H6a6 6 0 1 0 6-6Z"/></svg>
         </button>
-        <div class="avatar">CY</div>
+        <div class="avatar">NV</div>
       </div>
     </header>
 
-    <section class="kpi-grid" id="overview">
-      <article class="kpi">
-        <div class="kpi-top">
-          <span class="kpi-label">总营收</span>
-          <span class="badge up">▲ 12.6%</span>
-        </div>
-        <div class="kpi-value" data-count="2846300" data-prefix="¥">¥0</div>
-        <div class="kpi-foot">
-          <span class="muted">较上月</span>
-          <svg class="spark" data-spark="2846300" viewBox="0 0 100 32" preserveAspectRatio="none"></svg>
-        </div>
-      </article>
+    <div class="error-bar" id="errorBar" hidden>
+      <span class="err-icon">!</span>
+      <span id="errorText">行情接口暂时不可用，正在自动重试…</span>
+      <button id="retryBtn">立即重试</button>
+    </div>
 
-      <article class="kpi">
-        <div class="kpi-top">
-          <span class="kpi-label">活跃用户</span>
-          <span class="badge up">▲ 8.2%</span>
+    <!-- ============ 模块一：市场总览 ============ -->
+    <section class="section" id="market">
+      <div class="section-head">
+        <div>
+          <h2>市场总览</h2>
+          <p>核心指数、市场情绪与行业板块热力</p>
         </div>
-        <div class="kpi-value" data-count="48210">0</div>
-        <div class="kpi-foot">
-          <span class="muted">较上月</span>
-          <svg class="spark" data-spark="48210" viewBox="0 0 100 32" preserveAspectRatio="none"></svg>
-        </div>
-      </article>
+        <span class="module-tag">OpenBB 风格</span>
+      </div>
 
-      <article class="kpi">
-        <div class="kpi-top">
-          <span class="kpi-label">订单量</span>
-          <span class="badge up">▲ 5.4%</span>
-        </div>
-        <div class="kpi-value" data-count="12864">0</div>
-        <div class="kpi-foot">
-          <span class="muted">较上月</span>
-          <svg class="spark" data-spark="12864" viewBox="0 0 100 32" preserveAspectRatio="none"></svg>
-        </div>
-      </article>
+      <div class="index-grid" id="indexGrid">
+        <div class="index-card skeleton"></div>
+        <div class="index-card skeleton"></div>
+        <div class="index-card skeleton"></div>
+        <div class="index-card skeleton"></div>
+      </div>
 
-      <article class="kpi">
-        <div class="kpi-top">
-          <span class="kpi-label">转化率</span>
-          <span class="badge down">▼ 1.3%</span>
+      <div class="market-grid">
+        <article class="panel">
+          <div class="panel-head">
+            <h3>市场情绪</h3>
+            <span class="muted" id="breadthMeta">统计中…</span>
+          </div>
+          <div class="breadth" id="breadth">
+            <div class="breadth-nums">
+              <div><span class="up-text" id="upCount">--</span><em>上涨行业</em></div>
+              <div><span class="flat-text" id="flatCount">--</span><em>平盘</em></div>
+              <div><span class="down-text" id="downCount">--</span><em>下跌行业</em></div>
+            </div>
+            <div class="breadth-bar">
+              <i class="seg-up" id="segUp"></i>
+              <i class="seg-flat" id="segFlat"></i>
+              <i class="seg-down" id="segDown"></i>
+            </div>
+            <p class="breadth-note" id="breadthNote">上涨占比 --</p>
+          </div>
+        </article>
+
+        <article class="panel span-2">
+          <div class="panel-head">
+            <h3>行业板块热力</h3>
+            <span class="muted">按涨跌幅排序</span>
+          </div>
+          <div class="heat-grid" id="sectorHeat">
+            <div class="heat-empty">加载板块数据…</div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ 模块二：K线分析 ============ -->
+    <section class="section" id="kline">
+      <div class="section-head">
+        <div>
+          <h2>K线分析</h2>
+          <p>蜡烛图 · 均线 · 成交量 · 十字光标</p>
         </div>
-        <div class="kpi-value" data-count="3.86" data-suffix="%" data-decimals="2">0%</div>
-        <div class="kpi-foot">
-          <span class="muted">较上月</span>
-          <svg class="spark" data-spark="386" viewBox="0 0 100 32" preserveAspectRatio="none"></svg>
+        <span class="module-tag">TradingView 风格</span>
+      </div>
+
+      <div class="kline-toolbar">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24"><path d="M10 2a8 8 0 1 0 4.9 14.32l5.39 5.39 1.42-1.42-5.39-5.39A8 8 0 0 0 10 2Zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z"/></svg>
+          <input id="stockInput" type="text" placeholder="输入代码或名称，如 600519 / 贵州茅台" autocomplete="off" />
+          <button id="loadBtn">载入</button>
+        </div>
+        <div class="quick-chips" id="quickChips"></div>
+        <div class="periods" id="periodTabs">
+          <button class="active" data-period="101">日K</button>
+          <button data-period="102">周K</button>
+          <button data-period="103">月K</button>
+        </div>
+      </div>
+
+      <article class="panel kline-panel">
+        <div class="quote-head" id="quoteHead">
+          <div class="quote-title">
+            <h3 id="stockName">贵州茅台</h3>
+            <span class="code-chip" id="stockCode">SH 600519</span>
+          </div>
+          <div class="quote-price">
+            <strong id="lastPrice">--</strong>
+            <span id="lastChange">--</span>
+          </div>
+          <div class="quote-stats" id="quoteStats"></div>
+        </div>
+
+        <div class="chart-legend">
+          <span><i class="ln ma5"></i>MA5 <b id="ma5v">--</b></span>
+          <span><i class="ln ma10"></i>MA10 <b id="ma10v">--</b></span>
+          <span><i class="ln ma20"></i>MA20 <b id="ma20v">--</b></span>
+          <span class="vol-legend">成交量（手）</span>
+        </div>
+
+        <div class="chart-box">
+          <canvas id="klineCanvas"></canvas>
+          <div class="chart-tip" id="chartTip" hidden></div>
+          <div class="chart-loading" id="chartLoading">加载K线数据…</div>
         </div>
       </article>
     </section>
 
-    <section class="chart-grid">
-      <article class="panel span-2" id="revenue">
-        <div class="panel-head">
-          <div>
-            <h2>营收趋势</h2>
-            <p class="muted">按月统计的净营收（万元）</p>
-          </div>
-          <div class="legend">
-            <span><i class="swatch accent"></i>今年</span>
-            <span><i class="swatch dim"></i>去年</span>
-          </div>
+    <!-- ============ 模块三：选股榜单 ============ -->
+    <section class="section" id="screener">
+      <div class="section-head">
+        <div>
+          <h2>选股榜单</h2>
+          <p>涨幅、跌幅、成交额、换手率实时排行</p>
         </div>
-        <div class="chart-wrap" id="lineChart">
-          <svg class="line-svg" viewBox="0 0 720 300" preserveAspectRatio="none"></svg>
-          <div class="tooltip" id="lineTip"></div>
-        </div>
-      </article>
-
-      <article class="panel" id="channels">
-        <div class="panel-head">
-          <div>
-            <h2>流量来源</h2>
-            <p class="muted">访客渠道占比</p>
-          </div>
-        </div>
-        <div class="donut-wrap">
-          <svg class="donut" viewBox="0 0 160 160"></svg>
-          <ul class="donut-legend" id="donutLegend"></ul>
-        </div>
-      </article>
-
-      <article class="panel span-2">
-        <div class="panel-head">
-          <div>
-            <h2>渠道营收对比</h2>
-            <p class="muted">各渠道贡献的营收（万元）</p>
-          </div>
-        </div>
-        <div class="bars" id="barChart"></div>
-      </article>
+        <span class="module-tag">Finviz 风格</span>
+      </div>
 
       <article class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>实时动态</h2>
-            <p class="muted">最近发生的关键事件</p>
+        <div class="table-toolbar">
+          <div class="tabs" id="rankTabs">
+            <button class="active" data-rank="gainers">涨幅榜</button>
+            <button data-rank="losers">跌幅榜</button>
+            <button data-rank="amount">成交额榜</button>
+            <button data-rank="turnover">换手率榜</button>
           </div>
+          <span class="muted">点击任意行查看 K 线</span>
         </div>
-        <ul class="feed" id="feed"></ul>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="col-idx">#</th>
+                <th>代码</th>
+                <th>名称</th>
+                <th class="num">最新价</th>
+                <th class="num">涨跌幅</th>
+                <th class="num">涨跌额</th>
+                <th class="num">成交额</th>
+                <th class="num">换手率</th>
+                <th class="num">市盈率</th>
+                <th class="num">振幅</th>
+              </tr>
+            </thead>
+            <tbody id="rankBody">
+              <tr><td colspan="10" class="table-empty">加载榜单数据…</td></tr>
+            </tbody>
+          </table>
+        </div>
       </article>
     </section>
 
-    <section class="panel" id="orders">
-      <div class="panel-head">
+    <section class="section" id="about">
+      <div class="section-head">
         <div>
-          <h2>最新订单</h2>
-          <p class="muted">最近 6 笔成交记录</p>
+          <h2>数据说明</h2>
+          <p>关于本看板的数据来源与使用边界</p>
         </div>
-        <button class="ghost-btn">查看全部</button>
       </div>
-      <div class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr><th>订单号</th><th>客户</th><th>渠道</th><th>金额</th><th>状态</th><th>时间</th></tr>
-          </thead>
-          <tbody id="ordersBody"></tbody>
-        </table>
-      </div>
+      <article class="panel about">
+        <ul>
+          <li><b>数据来源：</b>腾讯证券行情（指数、个股、K 线）与新浪财经（榜单、行业板块、搜索），由本服务的同源接口代理并缓存后提供给页面。</li>
+          <li><b>更新时间：</b>A 股交易时段每 30 秒自动刷新；数据为公开行情，通常延迟约 15 秒。</li>
+          <li><b>复权方式：</b>K 线采用前复权（qfq），默认展示最近 180 个交易日。</li>
+          <li><b>免责声明：</b>本看板仅用于信息展示与技术演示，所有数据以交易所及行情服务商为准，不构成任何投资建议。</li>
+        </ul>
+      </article>
     </section>
 
     <footer class="footer">
-      <span>Nova 运营数据看板 · 演示数据</span>
-      <span>数据每 5 分钟自动刷新</span>
+      <span>Nova Markets · 数据来源 腾讯证券 / 新浪财经</span>
+      <span>最后更新：<b id="footTime">--</b></span>
     </footer>
   </main>
 </div>
