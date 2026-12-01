@@ -646,8 +646,8 @@ function strategy1() {
     await mapLimit(candidates, 8, async (c) => {
       let bars;
       try {
-        const data = await klineFromSina(c.code, c.market, "101", 45).catch(() =>
-          klineFromTencent(c.code, c.market, "101", 45)
+        const data = await klineFromSina(c.code, c.market, "101", 25).catch(() =>
+          klineFromTencent(c.code, c.market, "101", 25)
         );
         bars = parseBars(data.klines);
       } catch (err) {
@@ -663,22 +663,6 @@ function strategy1() {
       const sigPct = (last.close / bars[bars.length - 2].close - 1) * 100;
       if (!(sigPct < 0)) {
         reasonStats["当日未收阴"] = (reasonStats["当日未收阴"] || 0) + 1;
-        return;
-      }
-      const ma30 = (idx) => {
-        if (idx < 29) return null;
-        let sum = 0;
-        for (let i = idx - 29; i <= idx; i += 1) sum += bars[i].close;
-        return sum / 30;
-      };
-      let brokeMa30 = false;
-      for (let i = Math.max(0, bars.length - 2); i < bars.length; i += 1) {
-        const ma = ma30(i);
-        if (ma != null && bars[i].low < ma) brokeMa30 = true;
-      }
-      if (brokeMa30) {
-        reasonStats["近2日跌破30日线"] = (reasonStats["近2日跌破30日线"] || 0) + 1;
-        diagnostics.push({ code: c.code, name: c.name, reason: "近2日跌破30日线", pct: sigPct });
         return;
       }
       let baseIdx = -1;
