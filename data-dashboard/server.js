@@ -861,9 +861,9 @@ function strategy2() {
         if (pctI < lim - 0.45) continue;
         const amp = bars[i - 1].close > 0 ? ((bars[i].high - bars[i].low) / bars[i - 1].close) * 100 : 0;
         const pre5 = avgVol(bars, i, 5);
-        const volOk = pre5 > 0 && bars[i].volume >= pre5 * 1.5;
+        const volOk = pre5 > 0 && bars[i].volume >= pre5 * 2;
         const prevPct = i >= 2 ? (bars[i - 1].close / bars[i - 2].close - 1) * 100 : -99;
-        if (amp >= 3.5 && volOk && prevPct < lim - 0.45) {
+        if (amp >= 1 && volOk && prevPct < lim - 0.45) {
           boardIdx = i;
           break;
         }
@@ -898,12 +898,12 @@ function strategy2() {
         diag(c, "回调收盘破首板低点", { shrinkRatio });
         return;
       }
-      if (shrinkRatio > 0.9) {
-        bump("回调未缩量");
-        diag(c, "回调未缩量", { shrinkRatio });
+      if (shrinkRatio > 0.5) {
+        bump("回调未缩量至1/2");
+        diag(c, "回调未缩量至1/2", { shrinkRatio });
         return;
       }
-      if (maxDayRatio > 1.05) {
+      if (maxDayRatio > 1) {
         bump("回调单日放量");
         diag(c, "回调单日放量", { shrinkRatio });
         return;
@@ -928,11 +928,6 @@ function strategy2() {
         diag(c, "突破无量", { shrinkRatio, volRatio });
         return;
       }
-      if (!(todayVsBoard >= 1)) {
-        bump("量能弱于首板");
-        diag(c, "量能弱于首板", { shrinkRatio, volRatio });
-        return;
-      }
 
       hits.push({
         code: c.code,
@@ -949,7 +944,7 @@ function strategy2() {
         boardLow: b.low,
         boardHigh: b.high,
         signalDate,
-        tag: sigPct >= lim - 0.45 ? "涨停突破" : "放量突破"
+        tag: (sigPct >= lim - 0.45 ? "涨停突破" : "放量突破") + (todayVsBoard >= 1 ? "" : "·量弱首板")
       });
     });
 
