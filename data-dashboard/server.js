@@ -1215,6 +1215,156 @@ function rsiWilder(closes, period) {
   return out;
 }
 
+function hammerCheck(bar) {
+  const body = Math.abs(bar.close - bar.open);
+  const range = bar.high - bar.low;
+  if (!(range > 0)) return null;
+  const upper = bar.high - Math.max(bar.open, bar.close);
+  const lower = Math.min(bar.open, bar.close) - bar.low;
+  const bodyOk = body <= 0.35 * range;
+  const upperOk = upper >= 2 * body || upper >= 0.3 * range;
+  const lowerOk = lower <= 0.5 * body;
+  const bottomOk = lower <= 0.2 * range;
+  return {
+    ok: bodyOk && upperOk && lowerOk && bottomOk && body > 0,
+    bodyRatio: (body / range) * 100,
+    upperRatio: (upper / range) * 100,
+    lowerRatio: (lower / range) * 100,
+    bodyOk,
+    upperOk,
+    lowerOk,
+    bottomOk
+  };
+}
+
+function strategy8() {
+  return cached("strategy8", 600000, async () => {
+    const rows = await scanMarket();
+    const indexK = await klineFromSina("000001", 1, "101", 30).catch(() =>
+      klineFromTencent("000001", 1, "101", 30)
+    );
+    const dates = parseBars(indexK.klines).map((b) => b.date);
+    const signalDate = dates[dates.length - 1];
+
+    const universe = [];
+    rows.forEach((r) => {
+      const code = String(r.code || "");
+      const name = r.name || "";
+      if (!code || !name) return;
+      if (/ST|退/i.test(name)) return;
+      if (/^(4|8|9)/.test(code)) return;
+      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+      universe.push({ code, name, market: m == null ? 0 : m });
+    });
+
+    const hits = [];
+    const drops = [];
+    const reasonStats = {};
+    const bump = (k) => {
+      reasonStats[k] = (reasonStats[k] || 0) + 1;
+    };
+
+    await mapLimit(universe, 14, async (c) => {
+      let bars;
+      try {
+        const data = await klineFromSina(c.code, c.market, "101", 40).catch(() =>
+          klineFromTencent(c.code, c.market, "101", 40)
+        );
+        bars = parseBars(data.klines);
+      } catch (err) {
+        return;
+      }
+      const n = bars.length;
+      if (n < 6) {
+        bump("历史不足");
+        return;
+      }
+      if (bars[n - 1].date !== signalDate) {
+        bump("停牌/无最新K线");
+        return;
+      }
+      const t = n - 1;
+      const pctOf = (i) => (bars[i].close / bars[i - 1].close - 1) * 100;
+
+      const build = (k, rule, confirmIdx, confirmPct) => ({
+        code: c.code,
+        name: c.name,
+        rule,
+        close: bars[t].close,
+        pct: pctOf(t),
+        hammerDate: bars[k].date,
+        hammerPct: pctOf(k),
+        confirmDate: bars[confirmIdx].date,
+        confirmPct,
+        bodyRatio: hammerCheck(bars[k]).bodyRatio,
+        upperRatio: hammerCheck(bars[k]).upperRatio,
+        lowerRatio: hammerCheck(bars[k]).lowerRatio,
+        signalDate
+      });
+
+      // 规则1：T-2 倒垂线（跌≥6.5%）→ T-1 真涨 >3%，T 日盘前挂单
+      let r1 = false;
+      const k1 = t - 2;
+      if (k1 >= 1) {
+        const drop1 = pctOf(k1);
+        const h1 = hammerCheck(bars[k1]);
+        if (drop1 <= -6.5) {
+          bump("两日内跌破6.5%");
+          if (h1 && h1.ok) {
+            const conf = pctOf(k1 + 1);
+            if (conf > 3) {
+              hits.push(build(k1, "规则1", k1 + 1, conf));
+              r1 = true;
+            } else {
+              bump("规则1:确认日未真涨3%");
+              drops.push({ code: c.code, name: c.name, date: bars[k1].date, pct: drop1, reason: "确认日涨幅仅 " + conf.toFixed(2) + "%" });
+            }
+          } else {
+            const why = !h1 ? "振幅为0" : !h1.bodyOk ? "实体过大" : !h1.upperOk ? "上影不足" : !h1.lowerOk ? "下影过长" : "实体不在底部";
+            bump("规则1:非倒垂线(" + why + ")");
+            drops.push({ code: c.code, name: c.name, date: bars[k1].date, pct: drop1, reason: why });
+          }
+        }
+      }
+
+      // 规则2：T-1 倒垂线（跌≥6.5%）→ 今日真涨 >3%
+      const k2 = t - 1;
+      const drop2 = pctOf(k2);
+      if (k2 >= 1 && drop2 <= -6.5) {
+        const h2 = hammerCheck(bars[k2]);
+        if (h2 && h2.ok) {
+          const conf2 = pctOf(t);
+          if (conf2 > 3) {
+            if (!r1) hits.push(build(k2, "规则2", t, conf2));
+          } else {
+            bump("规则2:今日未真涨3%");
+            drops.push({ code: c.code, name: c.name, date: bars[k2].date, pct: drop2, reason: "今日涨幅仅 " + conf2.toFixed(2) + "%" });
+          }
+        } else {
+          const why = !h2 ? "振幅为0" : !h2.bodyOk ? "实体过大" : !h2.upperOk ? "上影不足" : !h2.lowerOk ? "下影过长" : "实体不在底部";
+          bump("规则2:非倒垂线(" + why + ")");
+          drops.push({ code: c.code, name: c.name, date: bars[k2].date, pct: drop2, reason: why });
+        }
+      }
+    });
+
+    hits.sort((a, b) => (a.rule === b.rule ? b.hammerPct - a.hammerPct : a.rule < b.rule ? -1 : 1));
+    drops.sort((a, b) => a.pct - b.pct);
+
+    return {
+      signalDate,
+      universe: universe.length,
+      hits,
+      reasonStats,
+      drops: drops.slice(0, 10),
+      ruleCounts: {
+        r1: hits.filter((h) => h.rule === "规则1").length,
+        r2: hits.filter((h) => h.rule === "规则2").length
+      }
+    };
+  });
+}
+
 function strategy7() {
   return cached("strategy7", 900000, async () => {
     const rows = await scanMarket();
@@ -2027,6 +2177,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/strategy5") data = await strategy5();
     else if (p === "/api/strategy6") data = await strategy6();
     else if (p === "/api/strategy7") data = await strategy7();
+    else if (p === "/api/strategy8") data = await strategy8();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };

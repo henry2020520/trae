@@ -13,6 +13,7 @@
     strategy5: null,
     strategy6: null,
     strategy7: null,
+    strategy8: null,
     s7Rule: "all",
     s6Sort: { key: "distNeck", dir: "asc" },
     s6Chips: { today: false, neck: false, shrink: false },
@@ -775,6 +776,66 @@
     }).join("");
   }
 
+  /* ---------------- 战法8 雷神之锤 ---------------- */
+  function loadStrategy8() {
+    $("s8Meta").textContent = "全市场扫描中…";
+    return guard("strategy8", function () {
+      return getJSON("/api/strategy8", 150000).then(function (data) {
+        state.strategy8 = data;
+        renderStrategy8();
+        touchUpdated();
+      });
+    });
+  }
+
+  function renderStrategy8() {
+    var data = state.strategy8;
+    if (!data || !$("s8Body")) return;
+    var hits = data.hits || [];
+    var counts = data.ruleCounts || {};
+    $("s8Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length +
+      " 只（规则1 " + (counts.r1 || 0) + " / 规则2 " + (counts.r2 || 0) + "）";
+    $("s8Scope").textContent = "沪深全 A " + data.universe + " 只 · 剔除 ST/北交所";
+
+    var body = $("s8Body");
+    if (!hits.length) {
+      body.innerHTML = '<tr><td colspan="13" class="table-empty">今日无符合形态的倒垂线（两套规则均为空）</td></tr>';
+    } else {
+      body.innerHTML = hits.map(function (h, i) {
+        return "<tr>" +
+          '<td class="col-idx">' + (i + 1) + "</td>" +
+          "<td>" + esc(h.code) + "</td>" +
+          '<td class="stock-name">' + esc(h.name) + "</td>" +
+          '<td class="num">' + fmtPrice(h.close) + "</td>" +
+          '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
+          '<td><span class="rule-tag' + (h.rule === "规则1" ? " both" : "") + '">' + esc(h.rule) + "</span></td>" +
+          "<td>" + esc(h.hammerDate) + "</td>" +
+          '<td class="num down-text">' + num(h.hammerPct).toFixed(2) + "%</td>" +
+          "<td>" + esc(h.confirmDate) + "</td>" +
+          '<td class="num up-text">' + fmtPct(h.confirmPct) + "</td>" +
+          '<td class="num">' + num(h.bodyRatio).toFixed(0) + "%</td>" +
+          '<td class="num">' + num(h.upperRatio).toFixed(0) + "%</td>" +
+          '<td class="num">' + num(h.lowerRatio).toFixed(0) + "%</td>" +
+          "</tr>";
+      }).join("");
+    }
+
+    var extra = $("s8Extra");
+    var drops = data.drops || [];
+    if (!hits.length && drops.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<div class="diag-head">近两日大跌但未成形的票</div>' +
+        '<div class="diag-list">' + drops.map(function (d) {
+          return '<div class="diag-item"><b>' + esc(d.name) + "</b><span>" + esc(d.code) + "</span>" +
+            "<span>" + esc(d.date) + '</span><span class="down-text">' + num(d.pct).toFixed(2) + "%</span>" +
+            "<em>" + esc(d.reason) + "</em></div>";
+        }).join("") + "</div>";
+    } else {
+      extra.hidden = true;
+      extra.innerHTML = "";
+    }
+  }
+
   /* ---------------- 时间与状态 ---------------- */
   function touchUpdated() {
     var now = shanghaiNow();
@@ -851,12 +912,14 @@
       $("s5Panel").hidden = key !== "s5";
       $("s6Panel").hidden = key !== "s6";
       $("s7Panel").hidden = key !== "s7";
+      $("s8Panel").hidden = key !== "s8";
       if (key === "s2" && !state.strategy2) loadStrategy2();
       if (key === "s3" && !state.strategy3) loadStrategy3();
       if (key === "s4" && !state.strategy4) loadStrategy4();
       if (key === "s5" && !state.strategy5) loadStrategy5();
       if (key === "s6" && !state.strategy6) loadStrategy6();
       if (key === "s7" && !state.strategy7) loadStrategy7();
+      if (key === "s8" && !state.strategy8) loadStrategy8();
     });
 
     $("s7Panel").addEventListener("click", function (e) {
@@ -943,6 +1006,7 @@
     if (state.strategy5) loadStrategy5();
     if (state.strategy6) loadStrategy6();
     if (state.strategy7) loadStrategy7();
+    if (state.strategy8) loadStrategy8();
   }
 
   function init() {
