@@ -898,9 +898,9 @@ function strategy2() {
         diag(c, "回调收盘破首板低点", { shrinkRatio });
         return;
       }
-      if (shrinkRatio > 0.5) {
-        bump("回调未缩量至1/2");
-        diag(c, "回调未缩量至1/2", { shrinkRatio });
+      if (shrinkRatio > 2 / 3) {
+        bump("回调未缩量至2/3");
+        diag(c, "回调未缩量至2/3", { shrinkRatio });
         return;
       }
       if (maxDayRatio > 1) {
