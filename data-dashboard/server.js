@@ -1057,9 +1057,9 @@ function strategy2() {
         diag(c, "回调收盘破首板低点", { shrinkRatio });
         return;
       }
-      if (shrinkRatio > 2 / 3) {
-        bump("回调未缩量至2/3");
-        diag(c, "回调未缩量至2/3", { shrinkRatio });
+      if (shrinkRatio > 0.75) {
+        bump("回调未缩量至3/4");
+        diag(c, "回调未缩量至3/4", { shrinkRatio });
         return;
       }
       if (maxDayRatio > 1) {
@@ -1223,9 +1223,9 @@ function strategy22() {
         diag(c, "回调收盘破首板低点", { shrinkRatio });
         return;
       }
-      if (shrinkRatio > 2 / 3) {
-        bump("回调未缩量至2/3");
-        diag(c, "回调未缩量至2/3", { shrinkRatio });
+      if (shrinkRatio > 0.75) {
+        bump("回调未缩量至3/4");
+        diag(c, "回调未缩量至3/4", { shrinkRatio });
         return;
       }
       if (maxDayRatio > 1) {
