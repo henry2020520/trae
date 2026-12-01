@@ -635,3 +635,21 @@ body {
   border: 1px solid rgba(126, 145, 190, 0.22);
 }
 .rule-tag.both { color: #ffd479; background: rgba(255, 196, 107, 0.14); border-color: rgba(255, 196, 107, 0.35); }
+
+/* ---------- ETF 资金流 ---------- */
+.etf-live-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.etf-live-nums { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.etf-legend { display: flex; gap: 8px; flex-wrap: wrap; }
+.etf-legend button {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.etf-legend button:hover { color: var(--text); border-color: var(--accent); }
+.etf-legend button.active { color: var(--text); border-color: var(--accent); background: rgba(109, 139, 255, 0.12); }
+.etf-chart svg { width: 100%; height: auto; display: block; }

@@ -521,6 +521,165 @@ function appendLiveBar(bars, row, signalDate) {
   return bars;
 }
 
+const ETF_FLOW_SETS = [
+  {
+    cat: "broad",
+    codes: ["510300", "510310", "510330", "159919", "510050", "510500", "159922", "512100",
+      "159845", "563300", "588000", "588080", "159915", "159949", "159901", "159593", "512050"]
+  },
+  {
+    cat: "industry",
+    codes: ["512480", "159995", "512010", "512170", "512880", "512070", "512800", "512660",
+      "512710", "515790", "516160", "515030", "512400", "516150", "562800", "515220", "515210",
+      "159870", "515170", "512690", "159825", "159865", "512200", "159745", "516970", "512980",
+      "159869", "516010", "515880", "512720", "159852", "562500", "516110", "561560", "512580",
+      "159766", "159928", "159996", "560080"]
+  },
+  {
+    cat: "strategy",
+    codes: ["510880", "512890", "512040", "515180", "159967"]
+  },
+  {
+    cat: "gold",
+    codes: ["518880", "159934", "518800", "159937"]
+  }
+];
+const ETF_FLOW_CAT = new Map();
+ETF_FLOW_SETS.forEach((s) => s.codes.forEach((c) => ETF_FLOW_CAT.set(c, s.cat)));
+const ETF_FLOW_CORE = ["510300", "510500", "512100", "588000", "159915", "510050",
+  "512480", "512010", "512880", "512660", "515790", "512690", "512800", "512400",
+  "510880", "512890", "518880", "159934"];
+
+function sinaSymbol(code) {
+  return (/^(5|6)/.test(code) ? "sh" : "sz") + code;
+}
+
+async function fetchSinaDailyFlow(code) {
+  const url =
+    "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_qsfx_zjlrqs" +
+    "?page=1&num=61&sort=opendate&asc=0&daima=" + sinaSymbol(code);
+  const buf = await fetchBuffer(url, 12000, { referer: "https://finance.sina.com.cn/" });
+  const rows = JSON.parse(buf.toString("utf8")) || [];
+  return rows
+    .map((r) => ({ t: r.opendate, v: toNum(r.netamount) }))
+    .filter((x) => x.t && x.v != null)
+    .sort((a, b) => (a.t < b.t ? -1 : 1));
+}
+
+async function fetchSinaMinuteFlow(code) {
+  const url =
+    "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=" +
+    sinaSymbol(code) + "&scale=5&ma=no&datalen=80";
+  const buf = await fetchBuffer(url, 12000, { referer: "https://finance.sina.com.cn/" });
+  const rows = JSON.parse(buf.toString("utf8")) || [];
+  const today = shanghaiNow().date;
+  let cum = 0;
+  const out = [];
+  rows.forEach((r) => {
+    if (!r.day || r.day.slice(0, 10) !== today) return;
+    const amt = toNum(r.amount);
+    const c = toNum(r.close);
+    const o = toNum(r.open);
+    if (amt == null || c == null || o == null) return;
+    cum += c >= o ? amt : -amt;
+    out.push({ t: r.day.slice(11, 16), v: cum });
+  });
+  return out;
+}
+
+function aggregateEtfFlow(items) {
+  const times = new Set();
+  items.forEach((it) => it.rows.forEach((x) => times.add(x.t)));
+  const axis = Array.from(times).sort();
+  const acc = { all: {}, broad: {}, industry: {}, gold: {}, strategy: {} };
+  items.forEach((it) => {
+    const cat = ETF_FLOW_CAT.get(it.code);
+    it.rows.forEach((x) => {
+      acc.all[x.t] = (acc.all[x.t] || 0) + x.v;
+      acc[cat][x.t] = (acc[cat][x.t] || 0) + x.v;
+    });
+  });
+  const series = {};
+  Object.keys(acc).forEach((k) => {
+    series[k] = axis.map((t) => (acc[k][t] || 0) / 1e8);
+  });
+  return { axis, series };
+}
+
+async function etfMinuteFlow() {
+  return cached("etf:minute", 120000, async () => {
+    const codes = ETF_FLOW_CORE;
+    const items = [];
+    await mapLimit(codes, 4, async (code) => {
+      try {
+        items.push({ code, rows: await fetchSinaMinuteFlow(code) });
+      } catch (err) {
+        items.push({ code, rows: [], err: String((err && err.message) || err) });
+      }
+    });
+    const agg = aggregateEtfFlow(items);
+    const last = {};
+    Object.keys(agg.series).forEach((k) => {
+      const s = agg.series[k];
+      last[k] = s.length ? s[s.length - 1] : null;
+    });
+    const errSample = (items.find((x) => x.err) || {}).err || null;
+    return { axis: agg.axis, series: agg.series, last, ok: items.filter((x) => x.rows.length).length, total: codes.length, err: errSample };
+  });
+}
+
+async function etfDailyFlow() {
+  return cached("etf:daily", 300000, async () => {
+    const codes = ETF_FLOW_CORE;
+    const items = [];
+    await mapLimit(codes, 4, async (code) => {
+      try {
+        items.push({ code, rows: await fetchSinaDailyFlow(code) });
+      } catch (err) {
+        items.push({ code, rows: [], err: String((err && err.message) || err) });
+      }
+    });
+    const agg = aggregateEtfFlow(items);
+    return { axis: agg.axis, series: agg.series, ok: items.filter((x) => x.rows.length).length, total: codes.length };
+  });
+}
+
+async function etfFlow() {
+  const [minute, daily] = await Promise.all([
+    etfMinuteFlow().catch((err) => {
+      console.error("etf minute failed:", err && err.message);
+      return null;
+    }),
+    etfDailyFlow().catch((err) => {
+      console.error("etf daily failed:", err && err.message);
+      return null;
+    })
+  ]);
+  const today = {};
+  if (daily) {
+    Object.keys(daily.series).forEach((k) => {
+      const s = daily.series[k];
+      today[k] = s.length ? s[s.length - 1] : null;
+    });
+  }
+  if (minute && daily) {
+    Object.keys(minute.series).forEach((k) => {
+      const s = minute.series[k];
+      const est = s.length ? s[s.length - 1] : 0;
+      const target = today[k];
+      if (est && target != null && isFinite(target)) {
+        const factor = target / est;
+        minute.series[k] = s.map((v) => v * factor);
+        minute.last[k] = target;
+      }
+    });
+  }
+  const now = shanghaiNow();
+  const hh = String(Math.floor(now.minutes / 60)).padStart(2, "0");
+  const mm = String(now.minutes % 60).padStart(2, "0");
+  return { minute, daily, today, asOf: hh + ":" + mm, etfCount: ETF_FLOW_CAT.size };
+}
+
 async function emPoolCount(kind, date) {
   const day = String(date).replace(/-/g, "");
   return cached(`pool:cnt:${kind}:${day}`, 3600000, async () => {
@@ -2470,6 +2629,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/strategy6") data = await strategy6();
     else if (p === "/api/strategy7") data = await strategy7();
     else if (p === "/api/strategy8") data = await strategy8();
+    else if (p === "/api/etfflow") data = await etfFlow();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };
