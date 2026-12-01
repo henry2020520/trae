@@ -11,6 +11,10 @@
     strategy3: null,
     strategy4: null,
     strategy5: null,
+    strategy6: null,
+    s6Sort: { key: "distNeck", dir: "asc" },
+    s6Chips: { today: false, neck: false, shrink: false },
+    s6Query: "",
     currentStrategy: "s1",
     s1Mode: "all",
     failures: {},
@@ -617,6 +621,108 @@
     }
   }
 
+  /* ---------------- 战法6 W底 ---------------- */
+  function sparkline(values) {
+    if (!values || values.length < 2) return "";
+    var w = 80;
+    var h = 26;
+    var min = Math.min.apply(null, values);
+    var max = Math.max.apply(null, values);
+    var span = max - min || 1;
+    var pts = values.map(function (v, i) {
+      var x = (i / (values.length - 1)) * (w - 2) + 1;
+      var y = h - 2 - ((v - min) / span) * (h - 4);
+      return x.toFixed(1) + "," + y.toFixed(1);
+    }).join(" ");
+    var rising = values[values.length - 1] >= values[0];
+    var color = rising ? "#ff5b7a" : "#3ddc97";
+    return '<svg class="spark" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + " " + h + '">' +
+      '<polyline fill="none" stroke="' + color + '" stroke-width="1.4" points="' + pts + '" /></svg>';
+  }
+
+  function loadStrategy6() {
+    $("s6Meta").textContent = "全市场扫描中…";
+    return guard("strategy6", function () {
+      return getJSON("/api/strategy6", 150000).then(function (data) {
+        state.strategy6 = data;
+        renderStrategy6();
+        touchUpdated();
+      });
+    });
+  }
+
+  function renderStrategy6() {
+    var data = state.strategy6;
+    if (!data || !$("s6Body")) return;
+    var hits = (data.hits || []).slice();
+    var q = state.s6Query;
+    var chips = state.s6Chips;
+
+    hits = hits.filter(function (h) {
+      if (q && (String(h.code).indexOf(q) < 0 && String(h.name).toLowerCase().indexOf(q) < 0)) return false;
+      if (chips.today && h.l2Date !== data.signalDate) return false;
+      if (chips.neck && !(h.distNeck < 5)) return false;
+      if (chips.shrink && !(num(h.volShrink) != null && h.volShrink < 0.7)) return false;
+      return true;
+    });
+
+    var key = state.s6Sort.key;
+    var dir = state.s6Sort.dir === "asc" ? 1 : -1;
+    hits.sort(function (a, b) {
+      var x = num(a[key]);
+      var y = num(b[key]);
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return (x - y) * dir;
+    });
+
+    $("s6Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + (data.hits || []).length + " 只" +
+      (hits.length !== (data.hits || []).length ? "（筛选后 " + hits.length + " 只）" : "");
+    $("s6Scope").textContent = "全市场 " + data.universe + " 只 · 30 日窗口 · 不复权";
+
+    var body = $("s6Body");
+    if (!hits.length) {
+      body.innerHTML = '<tr><td colspan="17" class="table-empty">当前条件下暂无命中</td></tr>';
+    } else {
+      body.innerHTML = hits.map(function (h, i) {
+        return "<tr>" +
+          '<td class="col-idx">' + (i + 1) + "</td>" +
+          "<td>" + esc(h.code) + "</td>" +
+          '<td class="stock-name">' + esc(h.name) + "</td>" +
+          '<td class="num">' + fmtPrice(h.close) + "</td>" +
+          '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
+          '<td class="spark-cell">' + sparkline(h.spark) + "</td>" +
+          '<td class="num">' + fmtPrice(h.l1) + "</td>" +
+          '<td class="num">' + fmtPrice(h.l2) + "</td>" +
+          "<td>" + esc(h.l2Date || "--") + "</td>" +
+          '<td class="num">' + h.gap + " 日</td>" +
+          '<td class="num up-text">' + num(h.raise).toFixed(1) + "%</td>" +
+          '<td class="num">' + fmtPrice(h.neck) + "</td>" +
+          '<td class="num ' + (h.distNeck < 0 ? "up-text" : "") + '">' +
+            num(h.distNeck).toFixed(1) + "%" + (h.distNeck < 0 ? " 破颈" : "") + "</td>" +
+          '<td class="num">' + num(h.bounce).toFixed(1) + "%</td>" +
+          '<td class="num">' + num(h.fromL2).toFixed(1) + "%</td>" +
+          '<td class="num">' + num(h.volRatio).toFixed(2) + "</td>" +
+          '<td class="num down-text">' + num(h.distHigh).toFixed(1) + "%</td>" +
+          "</tr>";
+      }).join("");
+    }
+
+    var extra = $("s6Extra");
+    var diag = data.diagnostics || [];
+    if (!hits.length && diag.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<div class="diag-head">最接近的候选（未完全达标）</div>' +
+        '<div class="diag-list">' + diag.map(function (d) {
+          return '<div class="diag-item"><b>' + esc(d.name) + "</b><span>" + esc(d.code) + "</span>" +
+            '<em>' + esc(d.reason) + "</em></div>";
+        }).join("") + "</div>";
+    } else {
+      extra.hidden = true;
+      extra.innerHTML = "";
+    }
+  }
+
   /* ---------------- 时间与状态 ---------------- */
   function touchUpdated() {
     var now = shanghaiNow();
@@ -691,10 +797,39 @@
       $("s3Panel").hidden = key !== "s3";
       $("s4Panel").hidden = key !== "s4";
       $("s5Panel").hidden = key !== "s5";
+      $("s6Panel").hidden = key !== "s6";
       if (key === "s2" && !state.strategy2) loadStrategy2();
       if (key === "s3" && !state.strategy3) loadStrategy3();
       if (key === "s4" && !state.strategy4) loadStrategy4();
       if (key === "s5" && !state.strategy5) loadStrategy5();
+      if (key === "s6" && !state.strategy6) loadStrategy6();
+    });
+
+    $("s6Search").addEventListener("input", function () {
+      state.s6Query = String(this.value || "").trim().toLowerCase();
+      renderStrategy6();
+    });
+
+    $("s6Panel").addEventListener("click", function (e) {
+      var chip = e.target.closest("[data-chip]");
+      if (chip) {
+        var k = chip.getAttribute("data-chip");
+        state.s6Chips[k] = !state.s6Chips[k];
+        chip.classList.toggle("active", state.s6Chips[k]);
+        renderStrategy6();
+        return;
+      }
+      var th = e.target.closest("th[data-sort]");
+      if (th) {
+        var key = th.getAttribute("data-sort");
+        if (state.s6Sort.key === key) {
+          state.s6Sort.dir = state.s6Sort.dir === "asc" ? "desc" : "asc";
+        } else {
+          state.s6Sort.key = key;
+          state.s6Sort.dir = "asc";
+        }
+        renderStrategy6();
+      }
     });
 
     var menu = $("menuBtn");
@@ -742,6 +877,7 @@
     if (state.strategy3) loadStrategy3();
     if (state.strategy4) loadStrategy4();
     if (state.strategy5) loadStrategy5();
+    if (state.strategy6) loadStrategy6();
   }
 
   function init() {

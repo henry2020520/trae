@@ -196,6 +196,7 @@
         <button data-strategy="s3">战法3 · 深跌首叉</button>
         <button data-strategy="s4">战法4 · 连板回踩企稳</button>
         <button data-strategy="s5">宝丰隆 · 涨停回调再走强</button>
+        <button data-strategy="s6">战法6 · W底</button>
       </div>
 
       <div id="s1Panel">
@@ -369,6 +370,51 @@
       </article>
     </div>
 
+    <div id="s6Panel" hidden>
+      <article class="panel">
+        <div class="table-toolbar">
+          <span class="muted" id="s6Meta">加载中…</span>
+          <span class="muted" id="s6Scope">--</span>
+        </div>
+        <div class="s6-filters">
+          <input id="s6Search" class="s6-search" type="search" placeholder="搜索代码 / 名称" />
+          <button class="s6-chip" data-chip="today">仅二底为今日</button>
+          <button class="s6-chip" data-chip="neck">距颈 &lt; 5%</button>
+          <button class="s6-chip" data-chip="shrink">二底缩量 &lt; 0.7</button>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="col-idx">#</th>
+                <th>代码</th>
+                <th>名称</th>
+                <th class="num">现价</th>
+                <th class="num">今日涨幅</th>
+                <th>30日走势</th>
+                <th class="num sortable" data-sort="l1">一底</th>
+                <th class="num sortable" data-sort="l2">二底</th>
+                <th>二底日期</th>
+                <th class="num sortable" data-sort="gap">间隔</th>
+                <th class="num sortable" data-sort="raise">底部抬高</th>
+                <th class="num">颈线</th>
+                <th class="num sortable" data-sort="distNeck">距颈</th>
+                <th class="num sortable" data-sort="bounce">中反弹</th>
+                <th class="num sortable" data-sort="fromL2">距二底</th>
+                <th class="num sortable" data-sort="volRatio">量能比</th>
+                <th class="num sortable" data-sort="distHigh">距30日高</th>
+              </tr>
+            </thead>
+            <tbody id="s6Body">
+              <tr><td colspan="17" class="table-empty">加载 W 底名单…（全市场扫描约需 20 秒）</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="s1-extra" id="s6Extra" hidden></div>
+        <p class="breadth-note" id="s6Note">硬条件：近 30 个交易日窗口；二底为窗口内最后一个摆动低点且落在近 5 日内；一底为二底前 ≥8 日内的最低摆动低点；二底 &gt; 一底；剔除 ST/退市、北交所（4/8/9 开头）、上市不足 40 交易日、当日无成交。形态过滤：两底间隔 10–26 日、底部抬高 0.5%–6%、中间反弹（颈线÷两底均值−1）8%–25%、二底前后 5 日均量 ÷ 一底前后 5 日均量 ≤1.1、现价 ≥ 二底且距二底 ≤15%。价格不复权（腾讯日 K）。</p>
+      </article>
+    </div>
+
     <section class="section" id="about">
       <div class="section-head">
         <div>
@@ -384,6 +430,7 @@
           <li><b>战法3口径：</b>前复权日线 250 个交易日区间：区间最高价起至最新交易日最低价的回撤 &gt;30%（用日内 high/low）；MA5 上穿 MA20 发生在最近 4 个交易日且当日 MA5 仍在 MA20 上方；该次金叉往前 20 个交易日内 MA5 不得高于 MA20；MACD（12/26/9，EMA）当前 DIF&gt;DEA 且该次金叉往前 16 个交易日内 DIF 不得高于 DEA；剔除 ST 与北交所。</li>
           <li><b>战法4口径：</b>近 40 个交易日最大连续涨停 ≥2 天（按主板 10%、双创 20% 识别，不复权）；区间起点收盘至区间最高价涨幅 ≥70% 且最高价早于今日；今日最低价跌破但收盘站上 30 日线；今日前 6 个交易日每日最低价均不低于当日 30 日线；剔除 ST、北交所、上市不足 60 日新股。</li>
           <li><b>宝丰隆口径：</b>近 20 个交易日累计涨停 ≥2 次（非连续）；最新价 ÷ 区间最高收盘 −1 ≤ −8%；今日涨幅 &gt;0.5%；最近一次涨停不在最近 3 个交易日内；剔除 ST/*ST 与北交所；价格不复权。</li>
+          <li><b>战法6 W底口径：</b>30 日窗口 + 二底近 5 日 + 一底 ≥8 日前最低摆动低点 + 底部抬高；叠加间隔 10–26 日、抬高 0.5–6%、中反弹 8–25%、二底缩量 ≤1.1、现价距二底 ≤15%；距颈 =（颈线÷现价−1），负值即已破颈。</li>
           <li><b>成交额对比：</b>交易时段内与上一交易日同一时刻的累计成交额比较；收盘后与上一交易日全天成交额比较。</li>
           <li><b>免责声明：</b>行情为公开数据、通常延迟约 15 秒，仅用于信息展示，不构成任何投资建议。</li>
         </ul>

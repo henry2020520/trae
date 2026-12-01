@@ -1171,6 +1171,190 @@ function strategy4() {
   });
 }
 
+function strategy6() {
+  return cached("strategy6", 900000, async () => {
+    const rows = await scanMarket();
+    const indexK = await klineFromSina("000001", 1, "101", 60).catch(() =>
+      klineFromTencent("000001", 1, "101", 60)
+    );
+    const dates = parseBars(indexK.klines).map((b) => b.date);
+    const signalDate = dates[dates.length - 1];
+
+    const universe = [];
+    rows.forEach((r) => {
+      const code = String(r.code || "");
+      const name = r.name || "";
+      if (!code || !name) return;
+      if (/ST|退/i.test(name)) return;
+      if (/^(4|8|9)/.test(code)) return;
+      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+      universe.push({ code, name, market: m == null ? 0 : m });
+    });
+
+    const hits = [];
+    const diagnostics = [];
+    const reasonStats = {};
+    const bump = (key) => {
+      reasonStats[key] = (reasonStats[key] || 0) + 1;
+    };
+    const diag = (c, reason, extra) =>
+      diagnostics.push(Object.assign({ code: c.code, name: c.name, reason }, extra || {}));
+
+    const mean = (arr) => {
+      if (!arr.length) return null;
+      return arr.reduce((s, v) => s + v, 0) / arr.length;
+    };
+
+    await mapLimit(universe, 14, async (c) => {
+      let bars;
+      try {
+        const data = await klineFromSina(c.code, c.market, "101", 70).catch(() =>
+          klineFromTencent(c.code, c.market, "101", 70)
+        );
+        bars = parseBars(data.klines);
+      } catch (err) {
+        return;
+      }
+      const n = bars.length;
+      if (n < 41) {
+        bump("上市不足40个交易日");
+        return;
+      }
+      const last = bars[n - 1];
+      if (last.date !== signalDate) {
+        bump("停牌/无最新行情");
+        return;
+      }
+      if (!(last.volume > 0)) {
+        bump("当日无成交");
+        return;
+      }
+
+      const w0 = Math.max(1, n - 30);
+      const lows = [];
+      for (let i = w0 + 3; i < n; i += 1) {
+        const left = bars.slice(i - 3, i).map((b) => b.low);
+        const right = bars.slice(i + 1, Math.min(i + 4, n)).map((b) => b.low);
+        const minLeft = Math.min.apply(null, left);
+        const minRight = right.length ? Math.min.apply(null, right) : Infinity;
+        if (bars[i].low < minLeft && bars[i].low < minRight) lows.push(i);
+      }
+      if (!lows.length) {
+        bump("窗口内无摆动低点");
+        return;
+      }
+
+      const l2Idx = lows[lows.length - 1];
+      if (n - 1 - l2Idx > 4) {
+        bump("二底不在近5日");
+        return;
+      }
+      const l1Pool = lows.filter((i) => i <= l2Idx - 8);
+      if (!l1Pool.length) {
+        bump("一底距二底不足8日");
+        return;
+      }
+      let l1Idx = l1Pool[0];
+      l1Pool.forEach((i) => {
+        if (bars[i].low < bars[l1Idx].low) l1Idx = i;
+      });
+
+      const l1 = bars[l1Idx].low;
+      const l2 = bars[l2Idx].low;
+      if (!(l2 > l1)) {
+        bump("底部未抬高");
+        return;
+      }
+      const gap = l2Idx - l1Idx;
+      if (gap < 10 || gap > 26) {
+        bump("两底间隔不在10-26日");
+        return;
+      }
+      const raise = (l2 / l1 - 1) * 100;
+      if (raise < 0.5 || raise > 6) {
+        bump("底部抬高幅度不在0.5-6%");
+        return;
+      }
+
+      let neck = -Infinity;
+      for (let i = l1Idx; i <= l2Idx; i += 1) {
+        if (bars[i].high > neck) neck = bars[i].high;
+      }
+      const midBase = (l1 + l2) / 2;
+      const bounce = (neck / midBase - 1) * 100;
+      if (bounce < 8 || bounce > 25) {
+        bump("中间反弹不在8-25%");
+        diag(c, "中间反弹不在8-25%", { bounce, gap });
+        return;
+      }
+
+      const volAround = (idx) =>
+        mean(bars.slice(Math.max(0, idx - 4), Math.min(n, idx + 5)).map((b) => b.volume));
+      const volL2 = volAround(l2Idx);
+      const volL1 = volAround(l1Idx);
+      if (!volL1 || !volL2) {
+        bump("量能数据缺失");
+        return;
+      }
+      const volRatio = volL2 / volL1;
+      if (volRatio > 1.1) {
+        bump("二底未缩量(>1.1)");
+        diag(c, "二底未缩量", { volRatio });
+        return;
+      }
+
+      const close = last.close;
+      if (close < l2) {
+        bump("现价跌破二底");
+        diag(c, "现价跌破二底", { close, l2 });
+        return;
+      }
+      const fromL2 = (close / l2 - 1) * 100;
+      if (fromL2 > 15) {
+        bump("二底反弹超15%");
+        diag(c, "二底反弹超15%", { fromL2 });
+        return;
+      }
+
+      const maxHigh30 = Math.max.apply(null, bars.slice(w0).map((b) => b.high));
+      const prev5 = mean(bars.slice(Math.max(0, l2Idx - 5), l2Idx).map((b) => b.volume));
+
+      hits.push({
+        code: c.code,
+        name: c.name,
+        close,
+        pct: (close / bars[n - 2].close - 1) * 100,
+        l1,
+        l2,
+        l2Date: bars[l2Idx].date,
+        l1Date: bars[l1Idx].date,
+        gap,
+        raise,
+        neck,
+        distNeck: (neck / close - 1) * 100,
+        bounce,
+        fromL2,
+        volRatio,
+        volShrink: prev5 ? bars[l2Idx].volume / prev5 : null,
+        distHigh: (close / maxHigh30 - 1) * 100,
+        spark: bars.slice(-30).map((b) => b.close),
+        signalDate
+      });
+    });
+
+    hits.sort((a, b) => a.distNeck - b.distNeck);
+    diagnostics.sort((a, b) => (a.distNeck || 0) - (b.distNeck || 0));
+
+    return {
+      signalDate,
+      universe: universe.length,
+      hits: hits.slice(0, 200),
+      reasonStats,
+      diagnostics: diagnostics.slice(0, 10)
+    };
+  });
+}
+
 function strategy5() {
   return cached("strategy5", 900000, async () => {
     const stats = await computeStats();
@@ -1561,6 +1745,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/strategy3") data = await strategy3();
     else if (p === "/api/strategy4") data = await strategy4();
     else if (p === "/api/strategy5") data = await strategy5();
+    else if (p === "/api/strategy6") data = await strategy6();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };

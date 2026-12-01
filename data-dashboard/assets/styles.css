@@ -586,3 +586,44 @@ body {
   box-shadow: 0 6px 18px rgba(70, 95, 200, 0.25);
 }
 .strategy-tabs button:hover { color: #fff; }
+
+/* ===== 战法6 W底 ===== */
+.s6-filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.s6-search {
+  flex: 0 0 200px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(126, 145, 190, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+  color: #dfe7fb;
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+}
+.s6-search:focus { border-color: rgba(140, 160, 255, 0.5); }
+.s6-chip {
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(126, 145, 190, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+  color: #a7b3cc;
+  font-size: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.16s;
+}
+.s6-chip.active {
+  background: rgba(109, 139, 255, 0.22);
+  border-color: rgba(140, 160, 255, 0.55);
+  color: #fff;
+}
+.table th.sortable { cursor: pointer; user-select: none; }
+.table th.sortable:hover { color: #fff; }
+.spark-cell { width: 88px; }
+.spark { display: block; }
