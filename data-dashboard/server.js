@@ -134,7 +134,7 @@ const INDEXES = [
   { symbol: "sh000001", code: "000001", market: 1 },
   { symbol: "sz399001", code: "399001", market: 0 },
   { symbol: "sz399006", code: "399006", market: 0 },
-  { symbol: "sh000300", code: "000300", market: 1 }
+  { symbol: "sh000688", code: "000688", market: 1 }
 ];
 
 function handleIndices() {
@@ -277,6 +277,49 @@ async function fetchSina5(symbol) {
   }));
 }
 
+function marketMainInflow() {
+  return cached("mainInflow", 120000, async () => {
+    const path =
+      "/api/qt/ulist.np/get?fltt=2&invt=2&secids=1.000001,0.399001&fields=f12,f14,f62" +
+      "&ut=b2884a393a59ad64002292a3e90d46a5";
+    const hosts = [
+      "https://push2.eastmoney.com",
+      "https://push2delay.eastmoney.com",
+      "https://82.push2.eastmoney.com"
+    ];
+    const attempt = async (host) => {
+      const buf = await fetchBuffer(host + path, 8000, { referer: "https://quote.eastmoney.com/" });
+      const json = JSON.parse(buf.toString("utf8"));
+      const list = (json && json.data && json.data.diff) || [];
+      const values = list.map((x) => toNum(x.f62)).filter((v) => v != null);
+      if (values.length < 2) throw new Error("资金流数据缺失");
+      return values.reduce((s, v) => s + v, 0);
+    };
+    for (const host of hosts) {
+      for (let i = 0; i < 2; i += 1) {
+        try {
+          return await attempt(host);
+        } catch (err) {
+          await new Promise((r) => setTimeout(r, 200));
+        }
+      }
+    }
+    return sinaMainInflow();
+  });
+}
+
+async function sinaMainInflow() {
+  const url =
+    "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_bkzj_bk" +
+    "?page=1&num=100&sort=netamount&asc=0&bankuai=&shangzhang=";
+  const buf = await fetchBuffer(url, 12000, { referer: "https://finance.sina.com.cn/" });
+  const list = JSON.parse(buf.toString("utf8"));
+  if (!Array.isArray(list) || !list.length) throw new Error("行业资金流为空");
+  const values = list.map((x) => toNum(x.netamount)).filter((v) => v != null);
+  if (!values.length) throw new Error("行业资金流字段缺失");
+  return values.reduce((s, v) => s + v, 0);
+}
+
 function computeStats() {
   return cached("stats", 60000, async () => {
     const rows = await scanMarket();
@@ -365,6 +408,12 @@ function computeStats() {
     }
 
     const delta = amount != null && prevAmount != null ? amount - prevAmount : null;
+    let mainInflow = null;
+    try {
+      mainInflow = await marketMainInflow();
+    } catch (err) {
+      mainInflow = null;
+    }
     limitUps.sort((a, b) => b.pct - a.pct);
 
     const result = {
@@ -380,6 +429,7 @@ function computeStats() {
       prevAmount,
       prevDate,
       delta,
+      mainInflow,
       deltaPct: delta != null && prevAmount ? (delta / prevAmount) * 100 : null,
       compareMode: sessionDate === now.date && quoteMinutes < 900 ? "intraday" : "session",
       sessionDate,

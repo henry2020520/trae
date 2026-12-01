@@ -242,6 +242,14 @@
       deltaEl.textContent = fmtSignedAmount(s.delta) + "（" + fmtPct(s.deltaPct) + "）";
       deltaEl.className = s.delta >= 0 ? "up-text" : "down-text";
     }
+    var inflowEl = $("mainInflow");
+    if (num(s.mainInflow) == null) {
+      inflowEl.textContent = "--";
+      inflowEl.className = "";
+    } else {
+      inflowEl.textContent = fmtSignedAmount(s.mainInflow);
+      inflowEl.className = s.mainInflow >= 0 ? "up-text" : "down-text";
+    }
     $("statsMeta").textContent = "截至 " + (s.asOf || "--") + " · " + (s.sessionDate || "") +
       (s.stale ? " · 开盘前快照" : "");
   }
