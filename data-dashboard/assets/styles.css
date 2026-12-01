@@ -564,3 +564,25 @@ body {
 }
 .diag-item span { color: var(--muted); }
 .diag-item em { margin-left: auto; font-style: normal; color: #ffc46b; font-size: 11px; }
+
+/* ===== 战法切换 ===== */
+.strategy-tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.strategy-tabs button {
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(126, 145, 190, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+  color: #a7b3cc;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s;
+  font-family: inherit;
+}
+.strategy-tabs button.active {
+  background: linear-gradient(135deg, rgba(109, 139, 255, 0.28), rgba(255, 91, 122, 0.18));
+  border-color: rgba(140, 160, 255, 0.5);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(70, 95, 200, 0.25);
+}
+.strategy-tabs button:hover { color: #fff; }

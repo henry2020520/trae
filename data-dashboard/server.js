@@ -417,7 +417,9 @@ function parseBars(klines) {
     .filter((p) => p.length > 5)
     .map((p) => ({
       date: p[0],
+      open: toNum(p[1]),
       close: toNum(p[2]),
+      high: toNum(p[3]),
       low: toNum(p[4]),
       volume: toNum(p[5])
     }))
@@ -638,6 +640,204 @@ function strategy1() {
       signalDate,
       windowDates,
       poolSource,
+      candidates: candidates.length,
+      hits: hits.slice(0, 120),
+      reasonStats,
+      diagnostics: diagnostics.slice(0, 10),
+      updatedAt: stats.asOf
+    };
+  });
+}
+
+
+function avgVol(bars, endExclusive, count) {
+  let sum = 0;
+  let cnt = 0;
+  for (let i = endExclusive - count; i < endExclusive; i += 1) {
+    if (i >= 0) {
+      sum += bars[i].volume;
+      cnt += 1;
+    }
+  }
+  return cnt ? sum / cnt : 0;
+}
+
+function strategy2() {
+  return cached("strategy2", 180000, async () => {
+    const stats = await computeStats();
+    const rows = await scanMarket();
+    const snapshotValid = rows.filter((r) => toNum(r.trade)).length > 100;
+
+    const indexK = await klineFromSina("000001", 1, "101", 35).catch(() =>
+      klineFromTencent("000001", 1, "101", 35)
+    );
+    const dates = parseBars(indexK.klines).map((b) => b.date);
+    const signalDate = dates[dates.length - 1];
+
+    let universeSource = "全市场涨幅≥3%";
+    const candidates = [];
+    if (snapshotValid) {
+      rows.forEach((r) => {
+        const code = String(r.code || "");
+        const pct = toNum(r.changepercent);
+        const amount = toNum(r.amount);
+        if (pct == null || pct < 3) return;
+        if (isBoardExcluded(code, r.name)) return;
+        if (!amount || amount < 2e7) return;
+        const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+        candidates.push({ code, name: r.name, market: m == null ? 0 : m });
+      });
+      candidates.sort((a, b) => b.pct - a.pct);
+      candidates.length = Math.min(candidates.length, 500);
+    } else {
+      universeSource = "涨停池（开盘前）";
+      const list = await fetchEmPool(signalDate).catch(() => []);
+      const seen = new Set();
+      list.forEach((x) => {
+        const code = String(x.code);
+        if (seen.has(code)) return;
+        seen.add(code);
+        if (isBoardExcluded(code, x.name)) return;
+        const market = /^6/.test(code) ? 1 : /^(0|3)/.test(code) ? 0 : 2;
+        candidates.push({ code, name: x.name, market });
+      });
+    }
+
+    const hits = [];
+    const diagnostics = [];
+    const reasonStats = {};
+    const bump = (key) => {
+      reasonStats[key] = (reasonStats[key] || 0) + 1;
+    };
+    const diag = (c, reason, extra) =>
+      diagnostics.push(Object.assign({ code: c.code, name: c.name, reason, pct: c.pct }, extra || {}));
+
+    await mapLimit(candidates, 8, async (c) => {
+      let bars;
+      try {
+        const data = await klineFromSina(c.code, c.market, "101", 45).catch(() =>
+          klineFromTencent(c.code, c.market, "101", 45)
+        );
+        bars = parseBars(data.klines);
+      } catch (err) {
+        return;
+      }
+      const n = bars.length;
+      if (n < 15) return;
+      const last = bars[n - 1];
+      if (last.date !== signalDate) {
+        bump("停牌/无最新行情");
+        return;
+      }
+      const lim = limitThreshold(c.code);
+      const sigPct = (last.close / bars[n - 2].close - 1) * 100;
+      const volRatio = avgVol(bars, n - 1, 5) > 0 ? last.volume / avgVol(bars, n - 1, 5) : 0;
+      const isYang = last.close > last.open || sigPct >= lim - 0.45;
+
+      let boardIdx = -1;
+      for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
+        const pctI = (bars[i].close / bars[i - 1].close - 1) * 100;
+        if (pctI < lim - 0.45) continue;
+        const amp = bars[i - 1].close > 0 ? ((bars[i].high - bars[i].low) / bars[i - 1].close) * 100 : 0;
+        const pre5 = avgVol(bars, i, 5);
+        const volOk = pre5 > 0 && bars[i].volume >= pre5 * 1.5;
+        const prevPct = i >= 2 ? (bars[i - 1].close / bars[i - 2].close - 1) * 100 : -99;
+        if (amp >= 3.5 && volOk && prevPct < lim - 0.45) {
+          boardIdx = i;
+          break;
+        }
+      }
+      if (boardIdx < 0) {
+        bump("近8日无合格首板");
+        return;
+      }
+      const b = bars[boardIdx];
+      const pullbackDays = n - 1 - boardIdx - 1;
+      if (pullbackDays < 1) {
+        bump("无回调");
+        return;
+      }
+      if (pullbackDays > 7) {
+        bump("回调超过7日");
+        return;
+      }
+
+      let brokeLow = false;
+      let maxDayRatio = 0;
+      let sumVol = 0;
+      for (let i = boardIdx + 1; i < n - 1; i += 1) {
+        if (bars[i].close < b.low) brokeLow = true;
+        const ratio = b.volume > 0 ? bars[i].volume / b.volume : 0;
+        if (ratio > maxDayRatio) maxDayRatio = ratio;
+        sumVol += bars[i].volume;
+      }
+      const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
+      if (brokeLow) {
+        bump("回调收盘破首板低点");
+        diag(c, "回调收盘破首板低点", { shrinkRatio });
+        return;
+      }
+      if (shrinkRatio > 0.9) {
+        bump("回调未缩量");
+        diag(c, "回调未缩量", { shrinkRatio });
+        return;
+      }
+      if (maxDayRatio > 1.05) {
+        bump("回调单日放量");
+        diag(c, "回调单日放量", { shrinkRatio });
+        return;
+      }
+      if (!(last.close > b.high)) {
+        bump("未突破首板高点");
+        diag(c, "未突破首板高点", { shrinkRatio });
+        return;
+      }
+      if (!(bars[n - 2].close < b.high)) {
+        bump("前一日已站上首板高点");
+        diag(c, "前一日已站上首板高点", { shrinkRatio });
+        return;
+      }
+      if (!isYang) {
+        bump("今日非阳线");
+        return;
+      }
+      const todayVsBoard = b.volume > 0 ? last.volume / b.volume : 0;
+      if (!(volRatio >= 1)) {
+        bump("突破无量");
+        diag(c, "突破无量", { shrinkRatio, volRatio });
+        return;
+      }
+      if (!(todayVsBoard >= 1)) {
+        bump("量能弱于首板");
+        diag(c, "量能弱于首板", { shrinkRatio, volRatio });
+        return;
+      }
+
+      hits.push({
+        code: c.code,
+        market: c.market,
+        name: c.name,
+        close: last.close,
+        pct: sigPct,
+        boardDate: b.date,
+        boardPct: (b.close / bars[boardIdx - 1].close - 1) * 100,
+        pullbackDays,
+        shrinkRatio,
+        volRatio,
+        todayVsBoard,
+        boardLow: b.low,
+        boardHigh: b.high,
+        signalDate,
+        tag: sigPct >= lim - 0.45 ? "涨停突破" : "放量突破"
+      });
+    });
+
+    hits.sort((a, b) => b.volRatio - a.volRatio);
+    diagnostics.sort((a, b) => (a.shrinkRatio || 9) - (b.shrinkRatio || 9));
+
+    return {
+      signalDate,
+      universeSource,
       candidates: candidates.length,
       hits: hits.slice(0, 120),
       reasonStats,
@@ -918,6 +1118,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/market/stats") data = await computeStats().then(stripStats);
     else if (p === "/api/ladder") data = await computeLadder();
     else if (p === "/api/strategy1") data = await strategy1();
+    else if (p === "/api/strategy2") data = await strategy2();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };

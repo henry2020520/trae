@@ -180,50 +180,93 @@
       </article>
     </section>
 
-    <!-- ============ 模块三：战法1 ============ -->
+    <!-- ============ 模块三：战法选股 ============ -->
     <section class="section" id="screener">
       <div class="section-head">
         <div>
-          <h2>战法1 · 涨停回踩缩量</h2>
-          <p>近 8 个交易日内涨停 → 随后回调收阴 → 缩量 → 不破涨停日低点</p>
+          <h2>战法选股</h2>
+          <p>两套涨停结构战法：缩量回踩 · N 字结构</p>
         </div>
-        <span class="module-tag" id="s1Meta">加载中…</span>
+        <span class="module-tag">战法</span>
       </div>
 
-      <article class="panel">
-        <div class="table-toolbar">
-          <div class="tabs" id="modeTabs">
-            <button class="active" data-mode="all">全部</button>
-            <button data-mode="1">模式1</button>
-            <button data-mode="2">模式2</button>
-            <button data-mode="3">模式3</button>
-            <button data-mode="4">模式4</button>
+      <div class="strategy-tabs" id="strategyTabs">
+        <button class="active" data-strategy="s1">战法1 · 涨停回踩缩量</button>
+        <button data-strategy="s2">战法2 · N 字结构</button>
+      </div>
+
+      <div id="s1Panel">
+        <article class="panel">
+          <div class="table-toolbar">
+            <div class="tabs" id="modeTabs">
+              <button class="active" data-mode="all">全部</button>
+              <button data-mode="1">模式1</button>
+              <button data-mode="2">模式2</button>
+              <button data-mode="3">模式3</button>
+              <button data-mode="4">模式4</button>
+            </div>
+            <span class="muted" id="s1Meta">加载中…</span>
+            <span class="muted" id="s1Scope">--</span>
           </div>
-          <span class="muted" id="s1Scope">--</span>
-        </div>
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th class="col-idx">#</th>
-                <th>代码</th>
-                <th>名称</th>
-                <th class="num">信号日涨跌</th>
-                <th class="num">收盘价</th>
-                <th class="num">成交量</th>
-                <th class="num">量能比</th>
-                <th>涨停日</th>
-                <th class="num">涨停日收盘</th>
-                <th>命中模式</th>
-              </tr>
-            </thead>
-            <tbody id="s1Body">
-              <tr><td colspan="10" class="table-empty">加载战法1名单…</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="s1-extra" id="s1Extra" hidden></div>
-      </article>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th class="col-idx">#</th>
+                  <th>代码</th>
+                  <th>名称</th>
+                  <th class="num">信号日涨跌</th>
+                  <th class="num">收盘价</th>
+                  <th class="num">成交量</th>
+                  <th class="num">量能比</th>
+                  <th>涨停日</th>
+                  <th class="num">涨停日收盘</th>
+                  <th>命中模式</th>
+                </tr>
+              </thead>
+              <tbody id="s1Body">
+                <tr><td colspan="10" class="table-empty">加载战法1名单…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="s1-extra" id="s1Extra" hidden></div>
+          <p class="breadth-note" id="s1Note">近 8 个交易日内涨停 → 随后回调收阴 → 缩量 → 不破涨停日低点。</p>
+        </article>
+      </div>
+
+      <div id="s2Panel" hidden>
+        <article class="panel">
+          <div class="table-toolbar">
+            <span class="muted" id="s2Meta">加载中…</span>
+            <span class="muted" id="s2Scope">--</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th class="col-idx">#</th>
+                  <th>代码</th>
+                  <th>名称</th>
+                  <th class="num">收盘价</th>
+                  <th class="num">今日涨幅</th>
+                  <th class="num">量比</th>
+                  <th>首板日</th>
+                  <th class="num">首板涨幅</th>
+                  <th class="num">回调天数</th>
+                  <th class="num">回调均量/首板量</th>
+                  <th class="num">今量/首板量</th>
+                  <th>类型</th>
+                </tr>
+              </thead>
+              <tbody id="s2Body">
+                <tr><td colspan="12" class="table-empty">加载战法2名单…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="s1-extra" id="s2Extra" hidden></div>
+          <p class="breadth-note" id="s2Note">近 8 日内首板（换手涨停、量≥前5日均量1.5倍）→ 回调 1–7 日不破首板低点且缩量 → 今日放量阳线/涨停并突破首板最高价。</p>
+        </article>
+      </div>
     </section>
 
     <section class="section" id="about">
