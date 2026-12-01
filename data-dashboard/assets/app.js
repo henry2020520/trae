@@ -17,6 +17,7 @@
     strategy8: null,
     s7Rule: "all",
     s6Sort: { key: "distNeck", dir: "asc" },
+    s3Sort: { dir: "desc" },
     s6Chips: { today: false, neck: false, shrink: false },
     s6Query: "",
     currentStrategy: "s1",
@@ -504,6 +505,15 @@
     var data = state.strategy3;
     if (!data) return;
     var hits = data.hits || [];
+    var s3Dir = state.s3Sort.dir === "asc" ? 1 : -1;
+    hits = hits.slice().sort(function (a, b) {
+      var x = a.crossDate || "";
+      var y = b.crossDate || "";
+      if (x === y) return 0;
+      return (x < y ? -1 : 1) * s3Dir;
+    });
+    var crossTh = $("s3CrossTh");
+    if (crossTh) crossTh.textContent = "金叉日 " + (state.s3Sort.dir === "desc" ? "↓" : "↑");
     $("s3Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
     $("s3Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST 与北交所）";
 
@@ -971,6 +981,12 @@
     $("s6Search").addEventListener("input", function () {
       state.s6Query = String(this.value || "").trim().toLowerCase();
       renderStrategy6();
+    });
+
+    $("s3Panel").addEventListener("click", function (e) {
+      if (!e.target.closest("th[data-sort-cross]")) return;
+      state.s3Sort.dir = state.s3Sort.dir === "desc" ? "asc" : "desc";
+      renderStrategy3();
     });
 
     $("s6Panel").addEventListener("click", function (e) {
