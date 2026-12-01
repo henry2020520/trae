@@ -207,6 +207,7 @@
       <div class="strategy-tabs" id="strategyTabs">
         <button class="active" data-strategy="s1">战法1 · 涨停回踩缩量</button>
         <button data-strategy="s2">战法2 · N 字结构</button>
+        <button data-strategy="s22">战法2-2 · N字回调中</button>
         <button data-strategy="s4">战法3 · 连板回踩企稳</button>
         <button data-strategy="s3">战法4 · 深跌首叉</button>
         <button data-strategy="s5">战法5 · 宝丰隆 · 涨停回调再走强</button>
@@ -285,6 +286,39 @@
           </div>
           <div class="s1-extra" id="s2Extra" hidden></div>
           <p class="breadth-note" id="s2Note">近 8 个交易日内首板（换手涨停、非一字板、量≥前5日均量2倍）→ 回调 1–7 个交易日、收盘不破首板最低价、回调均量≤首板量1/2 → 今日放量阳线/涨停并收盘突破首板最高价；今日量最好≥首板量（不足则标注）。</p>
+        </article>
+      </div>
+
+      <div id="s22Panel" hidden>
+        <article class="panel">
+          <div class="table-toolbar">
+            <span class="muted" id="s22Meta">加载中…</span>
+            <span class="muted" id="s22Scope">--</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th class="col-idx">#</th>
+                  <th>代码</th>
+                  <th>名称</th>
+                  <th class="num">收盘价</th>
+                  <th class="num">今日涨幅</th>
+                  <th>首板日</th>
+                  <th class="num">首板涨幅</th>
+                  <th class="num">回调天数</th>
+                  <th class="num">回调均量/首板量</th>
+                  <th class="num">单日最大量/首板量</th>
+                  <th class="num">距首板高点</th>
+                </tr>
+              </thead>
+              <tbody id="s22Body">
+                <tr><td colspan="11" class="table-empty">加载战法2-2名单…（全市场扫描约需 20–60 秒）</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="s1-extra" id="s22Extra" hidden></div>
+          <p class="breadth-note" id="s22Note">只取战法2的左段与中段：近 8 日首板（换手涨停、非一字板、量≥前5日均量2倍）→ 回调 1–7 个交易日、收盘不破首板最低价、回调均量≤首板量1/2；不要求今日反攻，用于跟踪回调中的 N 字候选。</p>
         </article>
       </div>
     </section>

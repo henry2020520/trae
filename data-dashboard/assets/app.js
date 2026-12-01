@@ -9,6 +9,7 @@
     ladder: null,
     strategy: null,
     strategy2: null,
+    strategy22: null,
     strategy3: null,
     strategy4: null,
     strategy5: null,
@@ -489,6 +490,63 @@
     }
   }
 
+  /* ---------------- 战法2-2 ---------------- */
+  function loadStrategy22() {
+    return guard("strategy22", function () {
+      return getJSON("/api/strategy22", 150000).then(function (data) {
+        state.strategy22 = data;
+        renderStrategy22();
+        touchUpdated();
+      });
+    });
+  }
+
+  function renderStrategy22() {
+    var data = state.strategy22;
+    if (!data) return;
+    var hits = data.hits || [];
+    $("s22Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
+    $("s22Scope").textContent = "候选 " + data.candidates + " 只 · 范围 " + (data.universeSource || "--");
+
+    var body = $("s22Body");
+    if (!hits.length) {
+      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法2-2 信号日暂无命中</td></tr>';
+    } else {
+      body.innerHTML = hits.map(function (h, i) {
+        return "<tr>" +
+          '<td class="col-idx">' + (i + 1) + "</td>" +
+          "<td>" + esc(h.code) + "</td>" +
+          '<td class="stock-name">' + esc(h.name) + "</td>" +
+          '<td class="num">' + fmtPrice(h.close) + "</td>" +
+          '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
+          "<td>" + esc(h.boardDate || "--") + "</td>" +
+          '<td class="num">' + fmtPct(h.boardPct) + "</td>" +
+          '<td class="num">' + num(h.pullbackDays).toFixed(0) + "</td>" +
+          '<td class="num">' + num(h.shrinkRatio).toFixed(2) + "</td>" +
+          '<td class="num">' + num(h.maxDayRatio).toFixed(2) + "</td>" +
+          '<td class="num">' + num(h.gapToHigh).toFixed(1) + "%</td>" +
+          "</tr>";
+      }).join("");
+    }
+
+    var extra = $("s22Extra");
+    var diag = data.diagnostics || [];
+    if (!hits.length && diag.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<div class="diag-head">最接近的候选（未完全达标）</div>' +
+        '<div class="diag-list">' + diag.map(function (d) {
+          return '<div class="diag-item"><b>' + esc(d.name) + "</b><span>" + esc(d.code) + "</span>" +
+            "<em>" + esc(d.reason) + "（回调均量/首板量 " + num(d.shrinkRatio).toFixed(2) + "）</em></div>";
+        }).join("") + "</div>";
+    } else if (!hits.length) {
+      extra.hidden = false;
+      extra.innerHTML = '<p class="breadth-note">今日无个股处于合格回调段。</p>';
+    } else {
+      extra.hidden = true;
+      extra.innerHTML = "";
+    }
+  }
+
   /* ---------------- 战法3 ---------------- */
   function loadStrategy3() {
     $("s3Meta").textContent = "全市场扫描中，约需 20–60 秒…";
@@ -953,6 +1011,7 @@
       state.currentStrategy = key;
       $("s1Panel").hidden = key !== "s1";
       $("s2Panel").hidden = key !== "s2";
+      $("s22Panel").hidden = key !== "s22";
       $("s3Panel").hidden = key !== "s3";
       $("s4Panel").hidden = key !== "s4";
       $("s5Panel").hidden = key !== "s5";
@@ -960,6 +1019,7 @@
       $("s7Panel").hidden = key !== "s7";
       $("s8Panel").hidden = key !== "s8";
       if (key === "s2" && !state.strategy2) loadStrategy2();
+      if (key === "s22" && !state.strategy22) loadStrategy22();
       if (key === "s3" && !state.strategy3) loadStrategy3();
       if (key === "s4" && !state.strategy4) loadStrategy4();
       if (key === "s5" && !state.strategy5) loadStrategy5();
@@ -1054,6 +1114,7 @@
     loadLadder();
     loadStrategy();
     if (state.strategy2) loadStrategy2();
+    if (state.strategy22) loadStrategy22();
     if (state.strategy3) loadStrategy3();
     if (state.strategy4) loadStrategy4();
     if (state.strategy5) loadStrategy5();

@@ -964,6 +964,148 @@ function strategy2() {
 }
 
 
+function strategy22() {
+  return cached("strategy22", 180000, async () => {
+    const stats = await computeStats();
+    const rows = await scanMarket();
+    const barMap = snapshotRows(rows);
+    const indexK = await klineFromTencent("000001", 1, "101", 35).catch(() =>
+      klineFromSina("000001", 1, "101", 35)
+    );
+    const dates = parseBars(indexK.klines).map((b) => b.date);
+    const liveDate = await liveTradeDate();
+    const signalDate = liveDate || dates[dates.length - 1];
+    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
+
+    const pastDates = dates.filter((d) => d < signalDate).slice(-8);
+    const poolLists = await Promise.all(pastDates.map((d) => fetchEmPool(d).catch(() => [])));
+    const candidates = [];
+    const seen = new Set();
+    poolLists.forEach((list) => {
+      list.forEach((x) => {
+        const code = String(x.code);
+        if (seen.has(code)) return;
+        seen.add(code);
+        if (isBoardExcluded(code, x.name)) return;
+        const market = /^6/.test(code) ? 1 : /^(0|3)/.test(code) ? 0 : 2;
+        candidates.push({ code, name: x.name, market });
+      });
+    });
+
+    const hits = [];
+    const diagnostics = [];
+    const reasonStats = {};
+    const bump = (key) => {
+      reasonStats[key] = (reasonStats[key] || 0) + 1;
+    };
+    const diag = (c, reason, extra) =>
+      diagnostics.push(Object.assign({ code: c.code, name: c.name, reason }, extra || {}));
+
+    await mapLimit(candidates, 8, async (c) => {
+      let bars;
+      try {
+        const data = await klineFromSina(c.code, c.market, "101", 45).catch(() =>
+          klineFromTencent(c.code, c.market, "101", 45)
+        );
+        bars = parseBars(data.klines);
+      } catch (err) {
+        return;
+      }
+      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
+      const n = bars.length;
+      if (n < 15) return;
+      const last = bars[n - 1];
+      if (last.date !== signalDate) {
+        bump("停牌/无最新行情");
+        return;
+      }
+      const lim = limitThreshold(c.code);
+
+      let boardIdx = -1;
+      for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
+        const pctI = (bars[i].close / bars[i - 1].close - 1) * 100;
+        if (pctI < lim - 0.45) continue;
+        const amp = bars[i - 1].close > 0 ? ((bars[i].high - bars[i].low) / bars[i - 1].close) * 100 : 0;
+        const pre5 = avgVol(bars, i, 5);
+        const volOk = pre5 > 0 && bars[i].volume >= pre5 * 2;
+        const prevPct = i >= 2 ? (bars[i - 1].close / bars[i - 2].close - 1) * 100 : -99;
+        if (amp >= 1 && volOk && prevPct < lim - 0.45) {
+          boardIdx = i;
+          break;
+        }
+      }
+      if (boardIdx < 0) {
+        bump("近8日无合格首板");
+        return;
+      }
+      const b = bars[boardIdx];
+      const pullbackDays = n - 1 - boardIdx;
+      if (pullbackDays < 1) {
+        bump("无回调");
+        return;
+      }
+      if (pullbackDays > 7) {
+        bump("回调超过7日");
+        return;
+      }
+
+      let brokeLow = false;
+      let maxDayRatio = 0;
+      let sumVol = 0;
+      for (let i = boardIdx + 1; i < n; i += 1) {
+        if (bars[i].close < b.low) brokeLow = true;
+        const ratio = b.volume > 0 ? bars[i].volume / b.volume : 0;
+        if (ratio > maxDayRatio) maxDayRatio = ratio;
+        sumVol += bars[i].volume;
+      }
+      const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
+      if (brokeLow) {
+        bump("回调收盘破首板低点");
+        diag(c, "回调收盘破首板低点", { shrinkRatio });
+        return;
+      }
+      if (shrinkRatio > 0.5) {
+        bump("回调未缩量至1/2");
+        diag(c, "回调未缩量至1/2", { shrinkRatio });
+        return;
+      }
+      if (maxDayRatio > 1) {
+        bump("回调单日放量");
+        diag(c, "回调单日放量", { shrinkRatio });
+        return;
+      }
+
+      hits.push({
+        code: c.code,
+        market: c.market,
+        name: c.name,
+        close: last.close,
+        pct: (last.close / bars[n - 2].close - 1) * 100,
+        boardDate: b.date,
+        boardPct: (b.close / bars[boardIdx - 1].close - 1) * 100,
+        pullbackDays,
+        shrinkRatio,
+        maxDayRatio,
+        gapToHigh: b.high > 0 ? (b.high - last.close) / b.high * 100 : 0,
+        signalDate
+      });
+    });
+
+    hits.sort((a, b) => a.shrinkRatio - b.shrinkRatio);
+    diagnostics.sort((a, b) => (a.shrinkRatio || 9) - (b.shrinkRatio || 9));
+
+    return {
+      signalDate,
+      universeSource: "近8日涨停池",
+      candidates: candidates.length,
+      hits: hits.slice(0, 150),
+      reasonStats,
+      diagnostics: diagnostics.slice(0, 10),
+      updatedAt: stats.asOf
+    };
+  });
+}
+
 function smaAt(values, n, i) {
   if (i - n + 1 < 0) return null;
   let sum = 0;
@@ -2321,6 +2463,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/ladder") data = await computeLadder();
     else if (p === "/api/strategy1") data = await strategy1();
     else if (p === "/api/strategy2") data = await strategy2();
+    else if (p === "/api/strategy22") data = await strategy22();
     else if (p === "/api/strategy3") data = await strategy3();
     else if (p === "/api/strategy4") data = await strategy4();
     else if (p === "/api/strategy5") data = await strategy5();
