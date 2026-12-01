@@ -1244,6 +1244,15 @@ function strategy4() {
         diag(c, "今日未企稳30日线", { rise, pullback, pct });
         return;
       }
+      let broke2 = false;
+      for (let i = n - 3; i <= n - 2; i += 1) {
+        if (bars[i].low < ma30[i]) broke2 = true;
+      }
+      if (broke2) {
+        bump("前2日跌破30日线");
+        diag(c, "前2日跌破30日线", { rise, pullback, pct });
+        return;
+      }
       let hold = true;
       for (let i = n - 7; i < n - 1; i += 1) {
         if (!(bars[i].low >= ma30[i])) hold = false;
