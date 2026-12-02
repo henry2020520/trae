@@ -824,7 +824,7 @@ function strategy1() {
     await mapLimit(candidates, 8, async (c) => {
       let bars;
       try {
-        const data = await klineFromTencent(c.code, c.market, "101", 25);
+        const data = await klineQfq(c.code, c.market, "101", 25);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -993,7 +993,7 @@ function strategy2() {
     await mapLimit(candidates, 8, async (c) => {
       let bars;
       try {
-        const data = await klineFromTencent(c.code, c.market, "101", 45);
+        const data = await klineQfq(c.code, c.market, "101", 45);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -1160,7 +1160,7 @@ function strategy22() {
     await mapLimit(candidates, 8, async (c) => {
       let bars;
       try {
-        const data = await klineFromTencent(c.code, c.market, "101", 45);
+        const data = await klineQfq(c.code, c.market, "101", 45);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -1314,7 +1314,7 @@ function strategy3() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromTencent(c.code, c.market, "101", 320);
+        const data = await klineQfq(c.code, c.market, "101", 320);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -1484,7 +1484,7 @@ function strategy4() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromTencent(c.code, c.market, "101", 140);
+        const data = await klineQfq(c.code, c.market, "101", 140);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -1686,7 +1686,7 @@ function strategy8() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromTencent(c.code, c.market, "101", 40);
+        const data = await klineQfq(c.code, c.market, "101", 40);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -1745,23 +1745,35 @@ function strategy8() {
         }
       }
 
-      // 规则2：T-1 倒垂线（跌≥6.5%）→ 今日真涨 >3%
+      // 规则2：T-2 真跌 ≥2% → T-1 倒垂线（跌≥6.5%）→ 今日真涨 >3%
       const k2 = t - 1;
       const drop2 = pctOf(k2);
       if (k2 >= 1 && drop2 <= -6.5) {
-        const h2 = hammerCheck(bars[k2]);
-        if (h2 && h2.ok) {
-          const conf2 = pctOf(t);
-          if (conf2 > 3) {
-            if (!r1) hits.push(build(k2, "规则2", t, conf2));
-          } else {
-            bump("规则2:今日未真涨3%");
-            drops.push({ code: c.code, name: c.name, date: bars[k2].date, pct: drop2, reason: "今日涨幅仅 " + conf2.toFixed(2) + "%" });
-          }
+        const prevPct = k2 - 1 >= 1 ? pctOf(k2 - 1) : null;
+        if (prevPct == null || prevPct > -2) {
+          bump("规则2:倒垂线前一日未真跌2%");
+          drops.push({
+            code: c.code,
+            name: c.name,
+            date: bars[k2].date,
+            pct: drop2,
+            reason: "倒垂线前一日涨幅 " + (prevPct == null ? "无数据" : prevPct.toFixed(2) + "%")
+          });
         } else {
-          const why = !h2 ? "振幅为0" : !h2.bodyOk ? "实体过大" : !h2.upperOk ? "上影不足" : !h2.lowerOk ? "下影过长" : "实体不在底部";
-          bump("规则2:非倒垂线(" + why + ")");
-          drops.push({ code: c.code, name: c.name, date: bars[k2].date, pct: drop2, reason: why });
+          const h2 = hammerCheck(bars[k2]);
+          if (h2 && h2.ok) {
+            const conf2 = pctOf(t);
+            if (conf2 > 3) {
+              if (!r1) hits.push(build(k2, "规则2", t, conf2));
+            } else {
+              bump("规则2:今日未真涨3%");
+              drops.push({ code: c.code, name: c.name, date: bars[k2].date, pct: drop2, reason: "今日涨幅仅 " + conf2.toFixed(2) + "%" });
+            }
+          } else {
+            const why = !h2 ? "振幅为0" : !h2.bodyOk ? "实体过大" : !h2.upperOk ? "上影不足" : !h2.lowerOk ? "下影过长" : "实体不在底部";
+            bump("规则2:非倒垂线(" + why + ")");
+            drops.push({ code: c.code, name: c.name, date: bars[k2].date, pct: drop2, reason: why });
+          }
         }
       }
     });
@@ -1816,7 +1828,7 @@ function strategy7() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromTencent(c.code, c.market, "101", 160);
+        const data = await klineQfq(c.code, c.market, "101", 160);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -2061,7 +2073,7 @@ function strategy6() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromTencent(c.code, c.market, "101", 70);
+        const data = await klineQfq(c.code, c.market, "101", 70);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -2244,7 +2256,7 @@ function strategy5() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromTencent(c.code, c.market, "101", 45);
+        const data = await klineQfq(c.code, c.market, "101", 45);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -2361,7 +2373,7 @@ function computeLadder() {
     await mapLimit(stocks, 6, async (s) => {
       let streak = 1;
       try {
-        const data = await klineFromTencent(s.code, s.market, "101", 25);
+        const data = await klineQfq(s.code, s.market, "101", 25);
         const bars = parseKlineRows(data.klines).filter((b) => b.close != null);
         if (bars.length >= 2) {
           let idx = bars.length - 1;
@@ -2498,6 +2510,58 @@ async function klineFromTencent(code, market, klt, lmt) {
     }
   }
   throw lastErr || new Error("K线数据为空");
+}
+
+async function klineFromThs(code, market, klt, lmt) {
+  if (klt !== "101") throw new Error("备用源仅支持日K");
+  if (market === 2) throw new Error("备用源不支持北交所");
+  const year = Number(shanghaiNow().date.slice(0, 4));
+  const fetchYear = async (y) => {
+    const url = `https://d.10jqka.com.cn/v6/line/hs_${code}/01/${y}.js`;
+    const text = (await fetchBuffer(url, 9000, { referer: "http://stockpage.10jqka.com.cn/" })).toString("utf8");
+    const start = text.indexOf("(");
+    const end = text.lastIndexOf(")");
+    if (start < 0 || end <= start) throw new Error("K线数据为空");
+    const json = JSON.parse(text.slice(start + 1, end));
+    const rows = String((json && json.data) || "").split(";").filter(Boolean);
+    return {
+      name: (json && json.name) || "",
+      rows: rows.map((line) => {
+        const p = line.split(",");
+        const vol = toNum(p[5]);
+        return [p[0], p[1], p[4], p[2], p[3], vol == null ? 0 : vol / 100];
+      })
+    };
+  };
+  let cur = await fetchYear(year);
+  let rows = cur.rows;
+  if (rows.length < lmt) {
+    try {
+      const prev = await fetchYear(year - 1);
+      rows = prev.rows.concat(rows);
+      if (!cur.name) cur = prev;
+    } catch (err) {
+      /* 上一年数据缺失时沿用当年 */
+    }
+  }
+  const mapped = rows.map((p) => [
+    String(p[0]).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"),
+    p[1],
+    p[2],
+    p[3],
+    p[4],
+    p[5]
+  ]);
+  if (!mapped.length) throw new Error("K线数据为空");
+  return normalizeKline(mapped, cur.name);
+}
+
+async function klineQfq(code, market, klt, lmt) {
+  try {
+    return await klineFromTencent(code, market, klt, lmt);
+  } catch (err) {
+    return klineFromThs(code, market, klt, lmt);
+  }
 }
 
 async function klineFromSina(code, market, klt, lmt) {
