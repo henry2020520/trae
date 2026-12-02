@@ -9,22 +9,24 @@
     ladder: null,
     strategy: null,
     strategy2: null,
-    strategy22: null,
     strategy3: null,
-    strategy4: null,
     strategy5: null,
+    strategy4: null,
     strategy6: null,
     strategy7: null,
     strategy8: null,
-    s7Rule: "all",
+    strategy9: null,
+    s2Days: "desc",
+    s3Days: "desc",
+    s8Rule: "all",
     etfFlow: null,
     etfLoading: false,
     etfVisible: { all: true, broad: true, industry: false, strategy: false, gold: false },
     etfHist: "all",
-    s6Sort: { key: "distNeck", dir: "asc" },
-    s3Sort: { dir: "desc" },
-    s6Chips: { today: false, neck: false, shrink: false },
-    s6Query: "",
+    s7Sort: { key: "distNeck", dir: "asc" },
+    s5Sort: { dir: "desc" },
+    s7Chips: { today: false, neck: false, shrink: false },
+    s7Query: "",
     currentStrategy: "s1",
     s1Mode: "all",
     failures: {},
@@ -38,7 +40,7 @@
     { key: "sectors", every: 60000, run: loadSectors },
     { key: "concepts", every: 60000, run: loadConcepts },
     { key: "ladder", every: 90000, run: loadLadder },
-    { key: "strategy", every: 120000, run: loadStrategy }
+    { key: "strategy", every: 120000, run: loadStrategy1 }
   ];
 
   /* ---------------- 基础工具 ---------------- */
@@ -286,7 +288,7 @@
 
   function renderSectors() {
     var grid = $("sectorHeat");
-    var items = state.sectors.slice(0, 18);
+    var items = state.sectors.slice(0, 15);
     if (!items.length) {
       grid.innerHTML = '<div class="heat-empty">板块数据暂不可用，稍后自动重试</div>';
       return;
@@ -312,7 +314,7 @@
 
   function renderConcepts() {
     var grid = $("conceptHeat");
-    var items = state.concepts.slice(0, 18);
+    var items = state.concepts.slice(0, 15);
     if (!items.length) {
       grid.innerHTML = '<div class="heat-empty">概念数据暂不可用，稍后自动重试</div>';
       return;
@@ -362,11 +364,11 @@
   }
 
   /* ---------------- 战法1 ---------------- */
-  function loadStrategy() {
+  function loadStrategy1() {
     return guard("strategy", function () {
       return getJSON(apiPath("/api/strategy1")).then(function (data) {
-        state.strategy = data;
-        renderStrategy();
+        state.strategy1 = data;
+        renderStrategy1();
         touchUpdated();
       });
     });
@@ -379,8 +381,8 @@
     return n.toFixed(0) + "手";
   }
 
-  function renderStrategy() {
-    var data = state.strategy;
+  function renderStrategy1() {
+    var data = state.strategy1;
     if (!data) return;
     var hits = data.hits || [];
     var mode = state.s1Mode || "all";
@@ -453,6 +455,12 @@
     var data = state.strategy2;
     if (!data) return;
     var hits = data.hits || [];
+    var s2Dir = state.s2Days === "asc" ? 1 : -1;
+    hits = hits.slice().sort(function (a, b) {
+      return ((num(a.pullbackDays) || 0) - (num(b.pullbackDays) || 0)) * s2Dir;
+    });
+    var s2Th = $("s2Panel").querySelector("th[data-sort-days]");
+    if (s2Th) s2Th.textContent = "回调天数 " + (state.s2Days === "asc" ? "↑" : "↓");
     $("s2Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
     $("s2Scope").textContent = "候选 " + data.candidates + " 只 · 范围 " + (data.universeSource || "--");
 
@@ -500,26 +508,32 @@
   }
 
   /* ---------------- 战法3 ---------------- */
-  function loadStrategy22() {
-    return guard("strategy22", function () {
-      return getJSON(apiPath("/api/strategy22"), 150000).then(function (data) {
-        state.strategy22 = data;
-        renderStrategy22();
+  function loadStrategy3() {
+    return guard("strategy3", function () {
+      return getJSON(apiPath("/api/strategy3"), 150000).then(function (data) {
+        state.strategy3 = data;
+        renderStrategy3();
         touchUpdated();
       });
     });
   }
 
-  function renderStrategy22() {
-    var data = state.strategy22;
+  function renderStrategy3() {
+    var data = state.strategy3;
     if (!data) return;
     var hits = data.hits || [];
-    $("s22Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
-    $("s22Scope").textContent = "候选 " + data.candidates + " 只 · 范围 " + (data.universeSource || "--");
+    var s3Dir = state.s3Days === "asc" ? 1 : -1;
+    hits = hits.slice().sort(function (a, b) {
+      return ((num(a.pullbackDays) || 0) - (num(b.pullbackDays) || 0)) * s3Dir;
+    });
+    var s3Th = $("s3Panel").querySelector("th[data-sort-days]");
+    if (s3Th) s3Th.textContent = "回调天数 " + (state.s3Days === "asc" ? "↑" : "↓");
+    $("s3Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
+    $("s3Scope").textContent = "候选 " + data.candidates + " 只 · 范围 " + (data.universeSource || "--");
 
-    var body = $("s22Body");
+    var body = $("s3Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法4 信号日暂无命中</td></tr>';
+      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法3 信号日暂无命中</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
@@ -538,7 +552,7 @@
       }).join("");
     }
 
-    var extra = $("s22Extra");
+    var extra = $("s3Extra");
     var diag = data.diagnostics || [];
     if (!hits.length && diag.length) {
       extra.hidden = false;
@@ -557,34 +571,34 @@
   }
 
   /* ---------------- 战法5 ---------------- */
-  function loadStrategy3() {
-    $("s3Meta").textContent = "全市场扫描中，约需 20–60 秒…";
-    return guard("strategy3", function () {
-      return getJSON(apiPath("/api/strategy3"), 150000).then(function (data) {
-        state.strategy3 = data;
-        renderStrategy3();
+  function loadStrategy5() {
+    $("s5Meta").textContent = "全市场扫描中，约需 20–60 秒…";
+    return guard("strategy5", function () {
+      return getJSON(apiPath("/api/strategy5"), 150000).then(function (data) {
+        state.strategy5 = data;
+        renderStrategy5();
         touchUpdated();
       });
     });
   }
 
-  function renderStrategy3() {
-    var data = state.strategy3;
+  function renderStrategy5() {
+    var data = state.strategy5;
     if (!data) return;
     var hits = data.hits || [];
-    var s3Dir = state.s3Sort.dir === "asc" ? 1 : -1;
+    var s5Dir = state.s5Sort.dir === "asc" ? 1 : -1;
     hits = hits.slice().sort(function (a, b) {
       var x = a.crossDate || "";
       var y = b.crossDate || "";
       if (x === y) return 0;
-      return (x < y ? -1 : 1) * s3Dir;
+      return (x < y ? -1 : 1) * s5Dir;
     });
-    var crossTh = $("s3CrossTh");
-    if (crossTh) crossTh.textContent = "金叉日 " + (state.s3Sort.dir === "desc" ? "↓" : "↑");
-    $("s3Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
-    $("s3Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST 与北交所）";
+    var crossTh = $("s5CrossTh");
+    if (crossTh) crossTh.textContent = "金叉日 " + (state.s5Sort.dir === "desc" ? "↓" : "↑");
+    $("s5Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
+    $("s5Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST 与北交所）";
 
-    var body = $("s3Body");
+    var body = $("s5Body");
     if (!hits.length) {
       body.innerHTML = '<tr><td colspan="11" class="table-empty">战法5 信号日暂无命中</td></tr>';
     } else {
@@ -605,7 +619,7 @@
       }).join("");
     }
 
-    var extra = $("s3Extra");
+    var extra = $("s5Extra");
     var diag = data.diagnostics || [];
     if (!hits.length && diag.length) {
       extra.hidden = false;
@@ -683,25 +697,25 @@
   }
 
   /* ---------------- 宝丰隆 ---------------- */
-  function loadStrategy5() {
-    $("s5Meta").textContent = "全市场扫描中…";
-    return guard("strategy5", function () {
-      return getJSON(apiPath("/api/strategy5"), 150000).then(function (data) {
-        state.strategy5 = data;
-        renderStrategy5();
+  function loadStrategy6() {
+    $("s6Meta").textContent = "全市场扫描中…";
+    return guard("strategy6", function () {
+      return getJSON(apiPath("/api/strategy6"), 150000).then(function (data) {
+        state.strategy6 = data;
+        renderStrategy6();
         touchUpdated();
       });
     });
   }
 
-  function renderStrategy5() {
-    var data = state.strategy5;
+  function renderStrategy6() {
+    var data = state.strategy6;
     if (!data) return;
     var hits = data.hits || [];
-    $("s5Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
-    $("s5Scope").textContent = "窗口 " + (data.windowStart || "--") + " 起 20 日 · 全市场 " + data.universe + " 只";
+    $("s6Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
+    $("s6Scope").textContent = "窗口 " + (data.windowStart || "--") + " 起 20 日 · 全市场 " + data.universe + " 只";
 
-    var body = $("s5Body");
+    var body = $("s6Body");
     if (!hits.length) {
       body.innerHTML = '<tr><td colspan="10" class="table-empty">战法6·宝丰隆 信号日暂无命中</td></tr>';
     } else {
@@ -721,7 +735,7 @@
       }).join("");
     }
 
-    var extra = $("s5Extra");
+    var extra = $("s6Extra");
     var diag = data.diagnostics || [];
     if (!hits.length && diag.length) {
       extra.hidden = false;
@@ -756,23 +770,23 @@
       '<polyline fill="none" stroke="' + color + '" stroke-width="1.4" points="' + pts + '" /></svg>';
   }
 
-  function loadStrategy6() {
-    $("s6Meta").textContent = "全市场扫描中…";
-    return guard("strategy6", function () {
-      return getJSON(apiPath("/api/strategy6"), 150000).then(function (data) {
-        state.strategy6 = data;
-        renderStrategy6();
+  function loadStrategy7() {
+    $("s7Meta").textContent = "全市场扫描中…";
+    return guard("strategy7", function () {
+      return getJSON(apiPath("/api/strategy7"), 150000).then(function (data) {
+        state.strategy7 = data;
+        renderStrategy7();
         touchUpdated();
       });
     });
   }
 
-  function renderStrategy6() {
-    var data = state.strategy6;
-    if (!data || !$("s6Body")) return;
+  function renderStrategy7() {
+    var data = state.strategy7;
+    if (!data || !$("s7Body")) return;
     var hits = (data.hits || []).slice();
-    var q = state.s6Query;
-    var chips = state.s6Chips;
+    var q = state.s7Query;
+    var chips = state.s7Chips;
 
     hits = hits.filter(function (h) {
       if (q && (String(h.code).indexOf(q) < 0 && String(h.name).toLowerCase().indexOf(q) < 0)) return false;
@@ -782,8 +796,8 @@
       return true;
     });
 
-    var key = state.s6Sort.key;
-    var dir = state.s6Sort.dir === "asc" ? 1 : -1;
+    var key = state.s7Sort.key;
+    var dir = state.s7Sort.dir === "asc" ? 1 : -1;
     hits.sort(function (a, b) {
       var x = num(a[key]);
       var y = num(b[key]);
@@ -792,11 +806,11 @@
       return (x - y) * dir;
     });
 
-    $("s6Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + (data.hits || []).length + " 只" +
+    $("s7Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + (data.hits || []).length + " 只" +
       (hits.length !== (data.hits || []).length ? "（筛选后 " + hits.length + " 只）" : "");
-    $("s6Scope").textContent = "全市场 " + data.universe + " 只 · 30 日窗口 · 不复权";
+    $("s7Scope").textContent = "全市场 " + data.universe + " 只 · 30 日窗口 · 不复权";
 
-    var body = $("s6Body");
+    var body = $("s7Body");
     if (!hits.length) {
       body.innerHTML = '<tr><td colspan="17" class="table-empty">当前条件下暂无命中</td></tr>';
     } else {
@@ -824,7 +838,7 @@
       }).join("");
     }
 
-    var extra = $("s6Extra");
+    var extra = $("s7Extra");
     var diag = data.diagnostics || [];
     if (!hits.length && diag.length) {
       extra.hidden = false;
@@ -840,31 +854,31 @@
   }
 
   /* ---------------- 战法8 倒锤/背离首金 ---------------- */
-  function loadStrategy7() {
-    $("s7Meta").textContent = "全市场扫描中…";
-    return guard("strategy7", function () {
-      return getJSON(apiPath("/api/strategy7"), 150000).then(function (data) {
-        state.strategy7 = data;
-        renderStrategy7();
+  function loadStrategy8() {
+    $("s8Meta").textContent = "全市场扫描中…";
+    return guard("strategy8", function () {
+      return getJSON(apiPath("/api/strategy8"), 150000).then(function (data) {
+        state.strategy8 = data;
+        renderStrategy8();
         touchUpdated();
       });
     });
   }
 
-  function renderStrategy7() {
-    var data = state.strategy7;
-    if (!data || !$("s7Body")) return;
+  function renderStrategy8() {
+    var data = state.strategy8;
+    if (!data || !$("s8Body")) return;
     var all = data.hits || [];
-    var rule = state.s7Rule;
+    var rule = state.s8Rule;
     var hits = rule === "all" ? all : all.filter(function (h) {
       return h.rule === rule || h.rule === "双规则";
     });
     var counts = data.ruleCounts || {};
-    $("s7Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + all.length + " 只（双规则 " +
+    $("s8Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + all.length + " 只（双规则 " +
       (counts.both || 0) + " / 规则1 " + (counts.r1 || 0) + " / 规则2 " + (counts.r2 || 0) + "）";
-    $("s7Scope").textContent = "沪深北全 A " + data.universe + " 只 · MA 金叉近 5 日";
+    $("s8Scope").textContent = "沪深北全 A " + data.universe + " 只 · MA 金叉近 5 日";
 
-    var body = $("s7Body");
+    var body = $("s8Body");
     if (!hits.length) {
       body.innerHTML = '<tr><td colspan="14" class="table-empty">暂无命中</td></tr>';
       return;
@@ -890,27 +904,27 @@
   }
 
   /* ---------------- 战法9 雷神之锤 ---------------- */
-  function loadStrategy8() {
-    $("s8Meta").textContent = "全市场扫描中…";
-    return guard("strategy8", function () {
-      return getJSON(apiPath("/api/strategy8"), 150000).then(function (data) {
-        state.strategy8 = data;
-        renderStrategy8();
+  function loadStrategy9() {
+    $("s9Meta").textContent = "全市场扫描中…";
+    return guard("strategy9", function () {
+      return getJSON(apiPath("/api/strategy9"), 150000).then(function (data) {
+        state.strategy9 = data;
+        renderStrategy9();
         touchUpdated();
       });
     });
   }
 
-  function renderStrategy8() {
-    var data = state.strategy8;
-    if (!data || !$("s8Body")) return;
+  function renderStrategy9() {
+    var data = state.strategy9;
+    if (!data || !$("s9Body")) return;
     var hits = data.hits || [];
     var counts = data.ruleCounts || {};
-    $("s8Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length +
+    $("s9Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length +
       " 只（规则1 " + (counts.r1 || 0) + " / 规则2 " + (counts.r2 || 0) + "）";
-    $("s8Scope").textContent = "沪深全 A " + data.universe + " 只 · 剔除 ST/北交所";
+    $("s9Scope").textContent = "沪深全 A " + data.universe + " 只 · 剔除 ST/北交所";
 
-    var body = $("s8Body");
+    var body = $("s9Body");
     if (!hits.length) {
       body.innerHTML = '<tr><td colspan="13" class="table-empty">今日无符合形态的倒垂线（两套规则均为空）</td></tr>';
     } else {
@@ -933,7 +947,7 @@
       }).join("");
     }
 
-    var extra = $("s8Extra");
+    var extra = $("s9Extra");
     var drops = data.drops || [];
     if (!hits.length && drops.length) {
       extra.hidden = false;
@@ -1007,7 +1021,7 @@
         b.classList.toggle("active", b === btn);
       });
       state.s1Mode = btn.getAttribute("data-mode");
-      renderStrategy();
+      renderStrategy1();
     });
 
     $("strategyTabs").addEventListener("click", function (e) {
@@ -1020,63 +1034,75 @@
       state.currentStrategy = key;
       $("s1Panel").hidden = key !== "s1";
       $("s2Panel").hidden = key !== "s2";
-      $("s22Panel").hidden = key !== "s22";
       $("s3Panel").hidden = key !== "s3";
       $("s4Panel").hidden = key !== "s4";
       $("s5Panel").hidden = key !== "s5";
       $("s6Panel").hidden = key !== "s6";
       $("s7Panel").hidden = key !== "s7";
       $("s8Panel").hidden = key !== "s8";
+      $("s9Panel").hidden = key !== "s9";
       if (key === "s2" && !state.strategy2) loadStrategy2();
-      if (key === "s22" && !state.strategy22) loadStrategy22();
       if (key === "s3" && !state.strategy3) loadStrategy3();
       if (key === "s4" && !state.strategy4) loadStrategy4();
       if (key === "s5" && !state.strategy5) loadStrategy5();
       if (key === "s6" && !state.strategy6) loadStrategy6();
       if (key === "s7" && !state.strategy7) loadStrategy7();
       if (key === "s8" && !state.strategy8) loadStrategy8();
+      if (key === "s9" && !state.strategy9) loadStrategy9();
     });
 
-    $("s7Panel").addEventListener("click", function (e) {
-      var btn = e.target.closest("[data-rule]");
-      if (!btn) return;
-      Array.prototype.forEach.call($("s7Panel").querySelectorAll("[data-rule]"), function (b) {
-        b.classList.toggle("active", b === btn);
-      });
-      state.s7Rule = btn.getAttribute("data-rule");
-      renderStrategy7();
-    });
-
-    $("s6Search").addEventListener("input", function () {
-      state.s6Query = String(this.value || "").trim().toLowerCase();
-      renderStrategy6();
+    $("s2Panel").addEventListener("click", function (e) {
+      if (!e.target.closest("th[data-sort-days]")) return;
+      state.s2Days = state.s2Days === "desc" ? "asc" : "desc";
+      renderStrategy2();
     });
 
     $("s3Panel").addEventListener("click", function (e) {
-      if (!e.target.closest("th[data-sort-cross]")) return;
-      state.s3Sort.dir = state.s3Sort.dir === "desc" ? "asc" : "desc";
+      if (!e.target.closest("th[data-sort-days]")) return;
+      state.s3Days = state.s3Days === "desc" ? "asc" : "desc";
       renderStrategy3();
     });
 
-    $("s6Panel").addEventListener("click", function (e) {
+    $("s8Panel").addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-rule]");
+      if (!btn) return;
+      Array.prototype.forEach.call($("s8Panel").querySelectorAll("[data-rule]"), function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      state.s8Rule = btn.getAttribute("data-rule");
+      renderStrategy8();
+    });
+
+    $("s7Search").addEventListener("input", function () {
+      state.s7Query = String(this.value || "").trim().toLowerCase();
+      renderStrategy7();
+    });
+
+    $("s5Panel").addEventListener("click", function (e) {
+      if (!e.target.closest("th[data-sort-cross]")) return;
+      state.s5Sort.dir = state.s5Sort.dir === "desc" ? "asc" : "desc";
+      renderStrategy5();
+    });
+
+    $("s7Panel").addEventListener("click", function (e) {
       var chip = e.target.closest("[data-chip]");
       if (chip) {
         var k = chip.getAttribute("data-chip");
-        state.s6Chips[k] = !state.s6Chips[k];
-        chip.classList.toggle("active", state.s6Chips[k]);
-        renderStrategy6();
+        state.s7Chips[k] = !state.s7Chips[k];
+        chip.classList.toggle("active", state.s7Chips[k]);
+        renderStrategy7();
         return;
       }
       var th = e.target.closest("th[data-sort]");
       if (th) {
         var key = th.getAttribute("data-sort");
-        if (state.s6Sort.key === key) {
-          state.s6Sort.dir = state.s6Sort.dir === "asc" ? "desc" : "asc";
+        if (state.s7Sort.key === key) {
+          state.s7Sort.dir = state.s7Sort.dir === "asc" ? "desc" : "asc";
         } else {
-          state.s6Sort.key = key;
-          state.s6Sort.dir = "asc";
+          state.s7Sort.key = key;
+          state.s7Sort.dir = "asc";
         }
-        renderStrategy6();
+        renderStrategy7();
       }
     });
 
@@ -1270,15 +1296,15 @@
     loadSectors();
     loadConcepts();
     loadLadder();
-    loadStrategy();
+    loadStrategy1();
     if (state.strategy2) loadStrategy2();
-    if (state.strategy22) loadStrategy22();
     if (state.strategy3) loadStrategy3();
-    if (state.strategy4) loadStrategy4();
     if (state.strategy5) loadStrategy5();
+    if (state.strategy4) loadStrategy4();
     if (state.strategy6) loadStrategy6();
     if (state.strategy7) loadStrategy7();
     if (state.strategy8) loadStrategy8();
+    if (state.strategy9) loadStrategy9();
     state.forceRefresh = false;
   }
 

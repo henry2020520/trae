@@ -722,6 +722,21 @@ async function fetchThsPool(date) {  const day = String(date).replace(/-/g, "");
   });
 }
 
+// 候选池合并东财与同花顺涨停数据（按代码去重，保留东财名称）
+async function fetchPoolMerged(date) {
+  const [em, ths] = await Promise.all([
+    fetchEmPool(date).catch(() => []),
+    fetchThsPool(date).catch(() => [])
+  ]);
+  const map = new Map();
+  em.forEach((x) => map.set(String(x.code), x.name));
+  ths.forEach((x) => {
+    const code = String(x.code);
+    if (!map.has(code)) map.set(code, x.name);
+  });
+  return Array.from(map, ([code, name]) => ({ code, name }));
+}
+
 async function fetchEmZtStreaks(date) {
   const day = String(date).replace(/-/g, "");
   return cached(`pool:ztlbc:${day}`, 60000, async () => {
@@ -744,10 +759,6 @@ function isBoardExcluded(code, name) {
   if (/^(4|8|9)/.test(code)) return true;
   if (/ST|退/i.test(name || "")) return true;
   return false;
-}
-
-function limitThreshold(code) {
-  return /^(30|68)/.test(code) ? 19.4 : 9.7;
 }
 
 // 各板块涨跌幅限制：北交所 30%、创业板/科创板 20%、主板 10%
@@ -797,16 +808,10 @@ function strategy1() {
     const windowDates = dates.slice(Math.max(0, signalIdx - 8), signalIdx);
     const winSet = new Set(windowDates);
 
-    let poolSource = "eastmoney";
+    let poolSource = "东财+同花顺";
     let pool = new Map();
-    const emSets = await Promise.all(windowDates.map((d) => fetchEmPool(d).catch(() => [])));
-    emSets.forEach((list) => list.forEach((x) => pool.set(x.code, x.name)));
-    if (pool.size < 30) {
-      poolSource = "10jqka";
-      pool = new Map();
-      const thsSets = await Promise.all(windowDates.map((d) => fetchThsPool(d).catch(() => [])));
-      thsSets.forEach((list) => list.forEach((x) => pool.set(x.code, x.name)));
-    }
+    const poolSets = await Promise.all(windowDates.map((d) => fetchPoolMerged(d).catch(() => [])));
+    poolSets.forEach((list) => list.forEach((x) => pool.set(String(x.code), x.name)));
 
     let candidates = [];
     if (pool.size >= 30) {
@@ -984,8 +989,8 @@ function strategy2() {
       candidates.sort((a, b) => b.pct - a.pct);
       candidates.length = Math.min(candidates.length, 500);
     } else {
-      universeSource = "涨停池（开盘前）";
-      const list = await fetchEmPool(signalDate).catch(() => []);
+      universeSource = "涨停池（开盘前，东财+同花顺）";
+      const list = await fetchPoolMerged(signalDate).catch(() => []);
       const seen = new Set();
       list.forEach((x) => {
         const code = String(x.code);
@@ -1022,10 +1027,9 @@ function strategy2() {
         bump("停牌/无最新行情");
         return;
       }
-      const lim = limitThreshold(c.code);
       const sigPct = (last.close / bars[n - 2].close - 1) * 100;
       const volRatio = avgVol(bars, n - 1, 5) > 0 ? last.volume / avgVol(bars, n - 1, 5) : 0;
-      const isYang = last.close > last.open || sigPct >= lim - 0.45;
+      const isYang = last.close > last.open || isLimitUpBar(bars, n - 1, c.code);
 
       let boardIdx = -1;
       for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
@@ -1057,13 +1061,20 @@ function strategy2() {
       let brokeLow = false;
       let maxDayRatio = 0;
       let sumVol = 0;
+      let restart = false;
       for (let i = boardIdx + 1; i < n - 1; i += 1) {
         if (bars[i].close < b.low) brokeLow = true;
+        if (isLimitUpBar(bars, i, c.code)) restart = true;
         const ratio = b.volume > 0 ? bars[i].volume / b.volume : 0;
         if (ratio > maxDayRatio) maxDayRatio = ratio;
         sumVol += bars[i].volume;
       }
       const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
+      if (restart) {
+        bump("回调段内出现涨停（二次启动）");
+        diag(c, "回调段内出现涨停（二次启动）", { shrinkRatio });
+        return;
+      }
       if (brokeLow) {
         bump("回调收盘破首板低点");
         diag(c, "回调收盘破首板低点", { shrinkRatio });
@@ -1079,14 +1090,18 @@ function strategy2() {
         diag(c, "回调单日放量", { shrinkRatio });
         return;
       }
-      if (!(last.close > b.high)) {
-        bump("未突破首板高点");
-        diag(c, "未突破首板高点", { shrinkRatio });
+      let maxCloseSinceBoard = -Infinity;
+      for (let i = boardIdx; i <= n - 2; i += 1) {
+        if (bars[i].close > maxCloseSinceBoard) maxCloseSinceBoard = bars[i].close;
+      }
+      if (!(last.close > maxCloseSinceBoard)) {
+        bump("未突破首板以来所有收盘价");
+        diag(c, "未突破首板以来所有收盘价", { shrinkRatio });
         return;
       }
-      if (!(bars[n - 2].close < b.high)) {
-        bump("前一日已站上首板高点");
-        diag(c, "前一日已站上首板高点", { shrinkRatio });
+      if (!(last.low > b.low)) {
+        bump("今日最低未高于首板最低");
+        diag(c, "今日最低未高于首板最低", { shrinkRatio });
         return;
       }
       if (!isYang) {
@@ -1135,8 +1150,8 @@ function strategy2() {
 }
 
 
-function strategy22() {
-  return cached("strategy22", 180000, async () => {
+function strategy3() {
+  return cached("strategy3", 180000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
@@ -1149,7 +1164,7 @@ function strategy22() {
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const pastDates = dates.filter((d) => d < signalDate).slice(-8);
-    const poolLists = await Promise.all(pastDates.map((d) => fetchEmPool(d).catch(() => [])));
+    const poolLists = await Promise.all(pastDates.map((d) => fetchPoolMerged(d).catch(() => [])));
     const candidates = [];
     const seen = new Set();
     poolLists.forEach((list) => {
@@ -1219,13 +1234,20 @@ function strategy22() {
       let brokeLow = false;
       let maxDayRatio = 0;
       let sumVol = 0;
+      let restart = false;
       for (let i = boardIdx + 1; i < n; i += 1) {
         if (bars[i].close < b.low) brokeLow = true;
+        if (isLimitUpBar(bars, i, c.code)) restart = true;
         const ratio = b.volume > 0 ? bars[i].volume / b.volume : 0;
         if (ratio > maxDayRatio) maxDayRatio = ratio;
         sumVol += bars[i].volume;
       }
       const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
+      if (restart) {
+        bump("回调段内出现涨停（二次启动）");
+        diag(c, "回调段内出现涨停（二次启动）", { shrinkRatio });
+        return;
+      }
       if (brokeLow) {
         bump("回调收盘破首板低点");
         diag(c, "回调收盘破首板低点", { shrinkRatio });
@@ -1263,7 +1285,7 @@ function strategy22() {
 
     return {
       signalDate,
-      universeSource: "近8日涨停池",
+      universeSource: "近8日涨停池（东财+同花顺）",
       candidates: candidates.length,
       hits: hits.slice(0, 150),
       reasonStats,
@@ -1291,8 +1313,8 @@ function emaSeries(values, period) {
   return out;
 }
 
-function strategy3() {
-  return cached("strategy3", 1800000, async () => {
+function strategy5() {
+  return cached("strategy5", 1800000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
@@ -1668,8 +1690,8 @@ function hammerCheck(bar) {
   };
 }
 
-function strategy8() {
-  return cached("strategy8", 600000, async () => {
+function strategy9() {
+  return cached("strategy9", 600000, async () => {
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
@@ -1810,8 +1832,8 @@ function strategy8() {
   });
 }
 
-function strategy7() {
-  return cached("strategy7", 900000, async () => {
+function strategy8() {
+  return cached("strategy8", 900000, async () => {
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
@@ -2048,8 +2070,8 @@ function strategy7() {
   });
 }
 
-function strategy6() {
-  return cached("strategy6", 900000, async () => {
+function strategy7() {
+  return cached("strategy7", 900000, async () => {
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 60).catch(() =>
@@ -2234,8 +2256,8 @@ function strategy6() {
   });
 }
 
-function strategy5() {
-  return cached("strategy5", 900000, async () => {
+function strategy6() {
+  return cached("strategy6", 900000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
@@ -2682,8 +2704,8 @@ function serveStatic(req, res, pathname) {
 
 /* ---------------- 路由 ---------------- */
 const STRATEGY_CACHE_KEYS = [
-  "strategy1", "strategy2", "strategy22", "strategy3", "strategy4",
-  "strategy5", "strategy6", "strategy7", "strategy8"
+  "strategy1", "strategy2", "strategy3", "strategy5", "strategy4",
+  "strategy6", "strategy7", "strategy8", "strategy9"
 ];
 
 async function handleApi(req, res, url) {
@@ -2701,13 +2723,13 @@ async function handleApi(req, res, url) {
     else if (p === "/api/ladder") data = await computeLadder();
     else if (p === "/api/strategy1") data = await strategy1();
     else if (p === "/api/strategy2") data = await strategy2();
-    else if (p === "/api/strategy22") data = await strategy22();
     else if (p === "/api/strategy3") data = await strategy3();
-    else if (p === "/api/strategy4") data = await strategy4();
     else if (p === "/api/strategy5") data = await strategy5();
+    else if (p === "/api/strategy4") data = await strategy4();
     else if (p === "/api/strategy6") data = await strategy6();
     else if (p === "/api/strategy7") data = await strategy7();
     else if (p === "/api/strategy8") data = await strategy8();
+    else if (p === "/api/strategy9") data = await strategy9();
     else if (p === "/api/etfflow") data = await etfFlow();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {

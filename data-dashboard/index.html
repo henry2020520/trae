@@ -162,7 +162,7 @@
         <article class="panel span-2">
           <div class="panel-head">
             <h3>行业板块热力</h3>
-            <span class="muted">涨幅前 18</span>
+            <span class="muted">涨幅前 15</span>
           </div>
           <div class="heat-grid" id="sectorHeat">
             <div class="heat-empty">加载板块数据…</div>
@@ -172,7 +172,7 @@
         <article class="panel span-2">
           <div class="panel-head">
             <h3>概念板块热力</h3>
-            <span class="muted">涨幅前 18</span>
+            <span class="muted">涨幅前 15</span>
           </div>
           <div class="heat-grid" id="conceptHeat">
             <div class="heat-empty">加载概念数据…</div>
@@ -256,13 +256,13 @@
       <div class="strategy-tabs" id="strategyTabs">
         <button class="active" data-strategy="s1">战法1 · 涨停回踩缩量</button>
         <button data-strategy="s2">战法2 · N 字结构</button>
-        <button data-strategy="s22">战法3 · N字回调中</button>
+        <button data-strategy="s5">战法3 · N字回调中</button>
         <button data-strategy="s4">战法4 · 连板回踩企稳</button>
-        <button data-strategy="s3">战法5 · 深跌首叉</button>
-        <button data-strategy="s5">战法6 · 宝丰隆 · 涨停回调再走强</button>
-        <button data-strategy="s6">战法7 · W底</button>
-        <button data-strategy="s7">战法8 · 倒锤/背离首金</button>
-        <button data-strategy="s8">战法9 · 雷神之锤</button>
+        <button data-strategy="s6">战法5 · 深跌首叉</button>
+        <button data-strategy="s7">战法6 · 宝丰隆 · 涨停回调再走强</button>
+        <button data-strategy="s8">战法7 · W底</button>
+        <button data-strategy="s9">战法8 · 倒锤/背离首金</button>
+        <button data-strategy="s9">战法9 · 雷神之锤</button>
       </div>
 
       <div id="s1Panel">
@@ -322,7 +322,7 @@
                   <th class="num">量比</th>
                   <th>首板日</th>
                   <th class="num">首板涨幅</th>
-                  <th class="num">回调天数</th>
+                  <th class="num sortable" data-sort-days title="点击切换回调天数排序">回调天数 ↓</th>
                   <th class="num">回调均量/首板量</th>
                   <th class="num">今量/首板量</th>
                   <th>类型</th>
@@ -334,15 +334,15 @@
             </table>
           </div>
           <div class="s1-extra" id="s2Extra" hidden></div>
-          <p class="breadth-note" id="s2Note">近 8 个交易日内首板（换手涨停、非一字板、量≥前5日均量1.4倍）→ 回调 1–7 个交易日、收盘不破首板最低价、回调均量≤首板量3/4（最好≤1/2）→ 今日放量阳线/涨停并收盘突破首板最高价；今日量最好≥首板量（不足则标注）。</p>
+          <p class="breadth-note" id="s2Note">近 8 个交易日内首板（换手涨停、非一字板、首板前一日未涨停、量≥前5日均量1.4倍）→ 回调 1–7 个交易日、收盘不破首板最低价、回调段内不得再出现涨停（否则视为二次启动、不算 N 字回踩）、回调均量≤首板量3/4（最好≤1/2）→ 今日放量阳线/涨停，且收盘突破首板以来所有收盘价、今日最低价高于首板最低价；今日量最好≥首板量（不足则标注）。默认按回调天数倒序，点表头可切换正序。</p>
         </article>
       </div>
 
-      <div id="s22Panel" hidden>
+      <div id="s3Panel" hidden>
         <article class="panel">
           <div class="table-toolbar">
-            <span class="muted" id="s22Meta">加载中…</span>
-            <span class="muted" id="s22Scope">--</span>
+            <span class="muted" id="s3Meta">加载中…</span>
+            <span class="muted" id="s3Scope">--</span>
           </div>
           <div class="table-wrap">
             <table class="table">
@@ -355,19 +355,19 @@
                   <th class="num">今日涨幅</th>
                   <th>首板日</th>
                   <th class="num">首板涨幅</th>
-                  <th class="num">回调天数</th>
+                  <th class="num sortable" data-sort-days title="点击切换回调天数排序">回调天数 ↓</th>
                   <th class="num">回调均量/首板量</th>
                   <th class="num">单日最大量/首板量</th>
                   <th class="num">距首板高点</th>
                 </tr>
               </thead>
-              <tbody id="s22Body">
+              <tbody id="s3Body">
                 <tr><td colspan="11" class="table-empty">加载战法3名单…（全市场扫描约需 20–60 秒）</td></tr>
               </tbody>
             </table>
           </div>
-          <div class="s1-extra" id="s22Extra" hidden></div>
-          <p class="breadth-note" id="s22Note">只取战法2的左段与中段：近 8 日首板（换手涨停、非一字板、量≥前5日均量1.4倍）→ 回调 1–7 个交易日、收盘不破首板最低价、回调均量≤首板量3/4（最好≤1/2）、单日量不超过首板量；不要求今日反攻，用于跟踪回调中的 N 字候选。</p>
+          <div class="s1-extra" id="s3Extra" hidden></div>
+          <p class="breadth-note" id="s3Note">只取战法2的左段与中段：近 8 日首板（换手涨停、非一字板、首板前一日未涨停、量≥前5日均量1.4倍）→ 回调 1–7 个交易日、收盘不破首板最低价、段内不得再涨停（出现涨停视为二次启动，不算 N 字回踩）、回调均量≤首板量75%、单日量不超过首板量；中段收盘站上首板高不算右段已发生，仍按回调中跟踪。默认按回调天数倒序，点表头可切换正序。</p>
         </article>
       </div>
     </section>
@@ -404,11 +404,11 @@
       </article>
     </div>
 
-    <div id="s3Panel" hidden>
+    <div id="s5Panel" hidden>
       <article class="panel">
         <div class="table-toolbar">
-          <span class="muted" id="s3Meta">加载中…</span>
-          <span class="muted" id="s3Scope">--</span>
+          <span class="muted" id="s5Meta">加载中…</span>
+          <span class="muted" id="s5Scope">--</span>
         </div>
         <div class="table-wrap">
           <table class="table">
@@ -424,24 +424,24 @@
                 <th class="num">区间最低</th>
                 <th class="num">MA5</th>
                 <th class="num">MA20</th>
-                <th class="sortable" id="s3CrossTh" data-sort-cross="1">金叉日 ↓</th>
+                <th class="sortable" id="s5CrossTh" data-sort-cross="1">金叉日 ↓</th>
               </tr>
             </thead>
-            <tbody id="s3Body">
+            <tbody id="s5Body">
               <tr><td colspan="11" class="table-empty">加载战法5名单…（全市场扫描约需 20–60 秒）</td></tr>
             </tbody>
           </table>
         </div>
-        <div class="s1-extra" id="s3Extra" hidden></div>
-        <p class="breadth-note" id="s3Note">年高后回撤 &gt;30% → 最近 4 个交易日内 MA5 上穿 MA20 且当日仍在 MA20 上方 → 前 20 日 MA 首叉 → MACD（12/26/9）当前金叉且前 16 日首叉；剔除 ST 与北交所。</p>
+        <div class="s1-extra" id="s5Extra" hidden></div>
+        <p class="breadth-note" id="s5Note">年高后回撤 &gt;30% → 最近 4 个交易日内 MA5 上穿 MA20 且当日仍在 MA20 上方 → 前 20 日 MA 首叉 → MACD（12/26/9）当前金叉且前 16 日首叉；剔除 ST 与北交所。</p>
       </article>
     </div>
 
-    <div id="s5Panel" hidden>
+    <div id="s6Panel" hidden>
       <article class="panel">
         <div class="table-toolbar">
-          <span class="muted" id="s5Meta">加载中…</span>
-          <span class="muted" id="s5Scope">--</span>
+          <span class="muted" id="s6Meta">加载中…</span>
+          <span class="muted" id="s6Scope">--</span>
         </div>
         <div class="table-wrap">
           <table class="table">
@@ -459,27 +459,27 @@
                 <th>今日状态</th>
               </tr>
             </thead>
-            <tbody id="s5Body">
+            <tbody id="s6Body">
               <tr><td colspan="10" class="table-empty">加载战法6·宝丰隆名单…（全市场扫描约需 15 秒）</td></tr>
             </tbody>
           </table>
         </div>
-        <div class="s1-extra" id="s5Extra" hidden></div>
-        <p class="breadth-note" id="s5Note">近 20 个交易日累计涨停 ≥2 次 → 最新价较区间最高收盘回调 ≥8% → 今日涨幅 &gt;0.5% 且最近一次涨停不在近 3 个交易日内；剔除 ST、北交所；价格不复权。</p>
+        <div class="s1-extra" id="s6Extra" hidden></div>
+        <p class="breadth-note" id="s6Note">近 20 个交易日累计涨停 ≥2 次 → 最新价较区间最高收盘回调 ≥8% → 今日涨幅 &gt;0.5% 且最近一次涨停不在近 3 个交易日内；剔除 ST、北交所；价格不复权。</p>
       </article>
     </div>
 
-    <div id="s6Panel" hidden>
+    <div id="s7Panel" hidden>
       <article class="panel">
         <div class="table-toolbar">
-          <span class="muted" id="s6Meta">加载中…</span>
-          <span class="muted" id="s6Scope">--</span>
+          <span class="muted" id="s7Meta">加载中…</span>
+          <span class="muted" id="s7Scope">--</span>
         </div>
-        <div class="s6-filters">
-          <input id="s6Search" class="s6-search" type="search" placeholder="搜索代码 / 名称" />
-          <button class="s6-chip" data-chip="today">仅二底为今日</button>
-          <button class="s6-chip" data-chip="neck">距颈 &lt; 5%</button>
-          <button class="s6-chip" data-chip="shrink">二底缩量 &lt; 0.7</button>
+        <div class="s8-filters">
+          <input id="s7Search" class="s8-search" type="search" placeholder="搜索代码 / 名称" />
+          <button class="s8-chip" data-chip="today">仅二底为今日</button>
+          <button class="s8-chip" data-chip="neck">距颈 &lt; 5%</button>
+          <button class="s8-chip" data-chip="shrink">二底缩量 &lt; 0.7</button>
         </div>
         <div class="table-wrap">
           <table class="table">
@@ -504,26 +504,26 @@
                 <th class="num sortable" data-sort="distHigh">距30日高</th>
               </tr>
             </thead>
-            <tbody id="s6Body">
+            <tbody id="s7Body">
               <tr><td colspan="17" class="table-empty">加载 W 底名单…（全市场扫描约需 20 秒）</td></tr>
             </tbody>
           </table>
         </div>
-        <div class="s1-extra" id="s6Extra" hidden></div>
-        <p class="breadth-note" id="s6Note">硬条件：近 30 个交易日窗口；二底为窗口内最后一个摆动低点且落在近 5 日内；一底为二底前 ≥8 日内的最低摆动低点；二底 &gt; 一底；剔除 ST/退市、北交所（4/8/9 开头）、上市不足 40 交易日、当日无成交。形态过滤：两底间隔 10–26 日、底部抬高 0.5%–6%、中间反弹（颈线÷两底均值−1）8%–25%、二底前后 5 日均量 ÷ 一底前后 5 日均量 ≤1.1、现价 ≥ 二底且距二底 ≤15%。价格不复权（腾讯日 K）。</p>
+        <div class="s1-extra" id="s7Extra" hidden></div>
+        <p class="breadth-note" id="s7Note">硬条件：近 30 个交易日窗口；二底为窗口内最后一个摆动低点且落在近 5 日内；一底为二底前 ≥8 日内的最低摆动低点；二底 &gt; 一底；剔除 ST/退市、北交所（4/8/9 开头）、上市不足 40 交易日、当日无成交。形态过滤：两底间隔 10–26 日、底部抬高 0.5%–6%、中间反弹（颈线÷两底均值−1）8%–25%、二底前后 5 日均量 ÷ 一底前后 5 日均量 ≤1.1、现价 ≥ 二底且距二底 ≤15%。价格不复权（腾讯日 K）。</p>
       </article>
     </div>
 
-    <div id="s7Panel" hidden>
+    <div id="s8Panel" hidden>
       <article class="panel">
         <div class="table-toolbar">
-          <span class="muted" id="s7Meta">加载中…</span>
-          <span class="muted" id="s7Scope">--</span>
+          <span class="muted" id="s8Meta">加载中…</span>
+          <span class="muted" id="s8Scope">--</span>
         </div>
-        <div class="s6-filters">
-          <button class="s6-chip active" data-rule="all">全部</button>
-          <button class="s6-chip" data-rule="规则1">规则1 · 倒锤三段式</button>
-          <button class="s6-chip" data-rule="规则2">规则2 · 背离先行</button>
+        <div class="s8-filters">
+          <button class="s8-chip active" data-rule="all">全部</button>
+          <button class="s8-chip" data-rule="规则1">规则1 · 倒锤三段式</button>
+          <button class="s8-chip" data-rule="规则2">规则2 · 背离先行</button>
         </div>
         <div class="table-wrap">
           <table class="table">
@@ -545,20 +545,20 @@
                 <th class="num">距金叉</th>
               </tr>
             </thead>
-            <tbody id="s7Body">
+            <tbody id="s8Body">
               <tr><td colspan="14" class="table-empty">加载中…（全市场扫描约需 25 秒）</td></tr>
             </tbody>
           </table>
         </div>
-        <p class="breadth-note" id="s7Note">共用前置：沪深北全 A、剔除 ST/停牌、历史 ≥80 根；MA5&gt;MA20 且 DIF&gt;DEA；DIF=EMA12−EMA26、DEA=EMA9(DIF)、RSI6 用 α=1/6 Wilder；该次 MACD 金叉前 16 日无 DIF&gt;DEA，MA 金叉前 20 日无 MA5&gt;MA20。规则1 倒锤三段式：20 日内倒锤、RSI6&lt;15、上影≥2×实体且≥0.5×振幅、实体≤0.4×振幅、最高&lt;前一日最低、量≥前日1.45倍、次日再新低、新低前30日无 MACD 金叉、MACD 金叉晚于新低、MA 金叉晚于 MACD、MA 金叉在近 5 日且跨度≤40 日。规则2 背离先行：45 根内最低且低于此前 60 根最低、RSI6 底背离且两低点均&lt;50、新低前 10 日 DIF&lt;DEA、新低日量≥前日1.45倍、MACD 金叉在新低后 30 根内、MA 金叉在其后，MA 金叉在近 5 日且跨度≤40 日。</p>
+        <p class="breadth-note" id="s8Note">共用前置：沪深北全 A、剔除 ST/停牌、历史 ≥80 根；MA5&gt;MA20 且 DIF&gt;DEA；DIF=EMA12−EMA26、DEA=EMA9(DIF)、RSI6 用 α=1/6 Wilder；该次 MACD 金叉前 16 日无 DIF&gt;DEA，MA 金叉前 20 日无 MA5&gt;MA20。规则1 倒锤三段式：20 日内倒锤、RSI6&lt;15、上影≥2×实体且≥0.5×振幅、实体≤0.4×振幅、最高&lt;前一日最低、量≥前日1.45倍、次日再新低、新低前30日无 MACD 金叉、MACD 金叉晚于新低、MA 金叉晚于 MACD、MA 金叉在近 5 日且跨度≤40 日。规则2 背离先行：45 根内最低且低于此前 60 根最低、RSI6 底背离且两低点均&lt;50、新低前 10 日 DIF&lt;DEA、新低日量≥前日1.45倍、MACD 金叉在新低后 30 根内、MA 金叉在其后，MA 金叉在近 5 日且跨度≤40 日。</p>
       </article>
     </div>
 
-    <div id="s8Panel" hidden>
+    <div id="s9Panel" hidden>
       <article class="panel">
         <div class="table-toolbar">
-          <span class="muted" id="s8Meta">加载中…</span>
-          <span class="muted" id="s8Scope">--</span>
+          <span class="muted" id="s9Meta">加载中…</span>
+          <span class="muted" id="s9Scope">--</span>
         </div>
         <div class="table-wrap">
           <table class="table">
@@ -579,13 +579,13 @@
                 <th class="num">下影/振幅</th>
               </tr>
             </thead>
-            <tbody id="s8Body">
+            <tbody id="s9Body">
               <tr><td colspan="13" class="table-empty">加载中…（全市场扫描约需 15 秒）</td></tr>
             </tbody>
           </table>
         </div>
-        <div class="s1-extra" id="s8Extra" hidden></div>
-        <p class="breadth-note" id="s8Note">倒垂线判定：实体 ≤ 当日振幅 35%；上影 ≥ 实体 2 倍（大实体可放宽为 ≥ 振幅 30%）；下影 ≤ 实体 50%；实体下沿落在振幅底部 20% 内；一字涨跌停（振幅=0）与光头大阴线天然排除。规则1（第二天开盘前用）：上上个交易日倒垂线且当日真跌 ≥6.5%，上个交易日真涨 >3%。规则2（当日盘中/收盘用）：上个交易日倒垂线且真跌 ≥6.5%、倒垂线前一个交易日真跌 ≥2%，今日真涨 >3%。跌幅按真实符号计算（不做绝对值折算），以收盘价定稿；剔除 ST/*ST 与北交所。</p>
+        <div class="s1-extra" id="s9Extra" hidden></div>
+        <p class="breadth-note" id="s9Note">倒垂线判定：实体 ≤ 当日振幅 35%；上影 ≥ 实体 2 倍（大实体可放宽为 ≥ 振幅 30%）；下影 ≤ 实体 50%；实体下沿落在振幅底部 20% 内；一字涨跌停（振幅=0）与光头大阴线天然排除。规则1（第二天开盘前用）：上上个交易日倒垂线且当日真跌 ≥6.5%，上个交易日真涨 >3%。规则2（当日盘中/收盘用）：上个交易日倒垂线且真跌 ≥6.5%、倒垂线前一个交易日真跌 ≥2%，今日真涨 >3%。跌幅按真实符号计算（不做绝对值折算），以收盘价定稿；剔除 ST/*ST 与北交所。</p>
       </article>
     </div>
 
@@ -601,6 +601,9 @@
           <li><b>数据来源：</b>腾讯证券行情（指数、个股实时行情、日 K）与新浪财经（全市场快照、行业板块、概念板块、榜单），由本服务的同源接口代理并缓存后提供给页面。</li>
           <li><b>涨跌停口径：</b>按各板块涨跌幅限制计算——主板 10%、创业板/科创板 20%、北交所 30%、主板 ST 5%；炸板指当日最高价触及涨停价但当前未封板的个股。</li>
           <li><b>战法1口径：</b>信号日往前 8 个交易日内出现过收盘涨停（收盘价封在涨停价上，主板 10%、创业板/科创板 20%），取最后一个涨停日为基准；信号日收阴且收盘价低于涨停日收盘价；涨停日之后至信号日的最低价始终高于涨停日最低价；再按四套缩量口径（前 1 日 50%、前 4 日均量 50%、前 1 日 60%、前 2 日均量 50%）独立命中并标注组合。</li>
+          <li><b>战法2口径（N 字结构）：</b>近 8 个交易日首板（收盘封板、换手涨停、非一字板、首板前一日未涨停、首板量≥前5日均量1.4倍）→ 回调 1–7 个交易日，回调段内收盘不破首板最低价、不得再出现收盘涨停（出现即视为二次启动），回调均量≤首板量75%、单日量≤首板量 → 今日放量阳线或涨停，收盘价突破首板以来所有收盘价，且今日最低价高于首板最低价；默认按回调天数倒序。</li>
+          <li><b>战法3口径（N 字回调中）：</b>与战法2 同一左段与中段条件（首板量≥前5日均量1.4倍、回调 1–7 日、收盘不破首板最低价、段内不得再涨停、回调均量≤首板量75%、单日量≤首板量），不要求今日反攻；中段收盘站上首板高点不视为右段已发生，仍归入回调中跟踪；默认按回调天数倒序。</li>
+          <li><b>候选池：</b>战法候选池合并东方财富与同花顺涨停池，按股票代码去重；涨停一律以收盘价封在涨停价上为准。</li>
           <li><b>战法4口径（连板回踩企稳）：</b>近 40 个交易日最大连续收盘涨停 ≥2 天（收盘价封在涨停价识别，主板 10%、双创 20%，前复权）；区间起点收盘至区间最高价涨幅 ≥70% 且最高价早于今日；今日最低价跌破但收盘站上 30 日线；今日前 6 个交易日中仅允许上个交易日（T-1）最低价跌破 30 日线，其余交易日（T-2 至 T-6）最低价均不低于当日 30 日线；剔除 ST、北交所、上市不足 60 日新股。</li>
           <li><b>战法5口径（深跌首叉）：</b>前复权日线 250 个交易日区间：区间最高价起至最新交易日最低价的回撤 &gt;30%（用日内 high/low）；MA5 上穿 MA20 发生在最近 4 个交易日且当日 MA5 仍在 MA20 上方；该次金叉往前 20 个交易日内 MA5 不得高于 MA20；MACD（12/26/9，EMA）当前 DIF&gt;DEA 且该次金叉往前 16 个交易日内 DIF 不得高于 DEA；剔除 ST 与北交所。</li>
           <li><b>战法6口径（宝丰隆）：</b>近 20 个交易日累计收盘涨停 ≥2 次（非连续，收盘价封在涨停价）；最新价 ÷ 区间最高收盘 −1 ≤ −8%；今日涨幅 &gt;0.5%；最近一次涨停不在最近 3 个交易日内；剔除 ST/*ST 与北交所；价格前复权。</li>
