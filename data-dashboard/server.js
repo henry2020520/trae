@@ -134,7 +134,8 @@ const INDEXES = [
   { symbol: "sh000001", code: "000001", market: 1 },
   { symbol: "sz399001", code: "399001", market: 0 },
   { symbol: "sz399006", code: "399006", market: 0 },
-  { symbol: "sh000688", code: "000688", market: 1 }
+  { symbol: "sh000688", code: "000688", market: 1 },
+  { symbol: "bj899050", code: "899050", market: 2 }
 ];
 
 function handleIndices() {
