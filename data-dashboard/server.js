@@ -2668,8 +2668,17 @@ function serveStatic(req, res, pathname) {
 }
 
 /* ---------------- 路由 ---------------- */
+const STRATEGY_CACHE_KEYS = [
+  "strategy1", "strategy2", "strategy22", "strategy3", "strategy4",
+  "strategy5", "strategy6", "strategy7", "strategy8"
+];
+
 async function handleApi(req, res, url) {
   const p = url.pathname;
+  if (url.searchParams.get("refresh") === "1") {
+    STRATEGY_CACHE_KEYS.forEach((k) => cache.delete(k));
+    cache.delete("scan");
+  }
   try {
     let data;
     if (p === "/api/market/indices") data = await handleIndices();

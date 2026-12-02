@@ -125,6 +125,11 @@
   }
 
   /* ---------------- 网络 ---------------- */
+  function apiPath(path) {
+    if (!state.forceRefresh) return path;
+    return path + (path.indexOf("?") >= 0 ? "&" : "?") + "refresh=1";
+  }
+
   function getJSON(path, timeoutMs) {
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, timeoutMs || 45000);
@@ -359,7 +364,7 @@
   /* ---------------- 战法1 ---------------- */
   function loadStrategy() {
     return guard("strategy", function () {
-      return getJSON("/api/strategy1").then(function (data) {
+      return getJSON(apiPath("/api/strategy1")).then(function (data) {
         state.strategy = data;
         renderStrategy();
         touchUpdated();
@@ -436,7 +441,7 @@
   /* ---------------- 战法2 ---------------- */
   function loadStrategy2() {
     return guard("strategy2", function () {
-      return getJSON("/api/strategy2").then(function (data) {
+      return getJSON(apiPath("/api/strategy2")).then(function (data) {
         state.strategy2 = data;
         renderStrategy2();
         touchUpdated();
@@ -497,7 +502,7 @@
   /* ---------------- 战法2-2 ---------------- */
   function loadStrategy22() {
     return guard("strategy22", function () {
-      return getJSON("/api/strategy22", 150000).then(function (data) {
+      return getJSON(apiPath("/api/strategy22"), 150000).then(function (data) {
         state.strategy22 = data;
         renderStrategy22();
         touchUpdated();
@@ -555,7 +560,7 @@
   function loadStrategy3() {
     $("s3Meta").textContent = "全市场扫描中，约需 20–60 秒…";
     return guard("strategy3", function () {
-      return getJSON("/api/strategy3", 150000).then(function (data) {
+      return getJSON(apiPath("/api/strategy3"), 150000).then(function (data) {
         state.strategy3 = data;
         renderStrategy3();
         touchUpdated();
@@ -623,7 +628,7 @@
   function loadStrategy4() {
     $("s4Meta").textContent = "全市场扫描中，约需 20–60 秒…";
     return guard("strategy4", function () {
-      return getJSON("/api/strategy4", 150000).then(function (data) {
+      return getJSON(apiPath("/api/strategy4"), 150000).then(function (data) {
         state.strategy4 = data;
         renderStrategy4();
         touchUpdated();
@@ -681,7 +686,7 @@
   function loadStrategy5() {
     $("s5Meta").textContent = "全市场扫描中…";
     return guard("strategy5", function () {
-      return getJSON("/api/strategy5", 150000).then(function (data) {
+      return getJSON(apiPath("/api/strategy5"), 150000).then(function (data) {
         state.strategy5 = data;
         renderStrategy5();
         touchUpdated();
@@ -754,7 +759,7 @@
   function loadStrategy6() {
     $("s6Meta").textContent = "全市场扫描中…";
     return guard("strategy6", function () {
-      return getJSON("/api/strategy6", 150000).then(function (data) {
+      return getJSON(apiPath("/api/strategy6"), 150000).then(function (data) {
         state.strategy6 = data;
         renderStrategy6();
         touchUpdated();
@@ -838,7 +843,7 @@
   function loadStrategy7() {
     $("s7Meta").textContent = "全市场扫描中…";
     return guard("strategy7", function () {
-      return getJSON("/api/strategy7", 150000).then(function (data) {
+      return getJSON(apiPath("/api/strategy7"), 150000).then(function (data) {
         state.strategy7 = data;
         renderStrategy7();
         touchUpdated();
@@ -888,7 +893,7 @@
   function loadStrategy8() {
     $("s8Meta").textContent = "全市场扫描中…";
     return guard("strategy8", function () {
-      return getJSON("/api/strategy8", 150000).then(function (data) {
+      return getJSON(apiPath("/api/strategy8"), 150000).then(function (data) {
         state.strategy8 = data;
         renderStrategy8();
         touchUpdated();
@@ -987,7 +992,7 @@
     $("refreshBtn").addEventListener("click", function () {
       state.failures = {};
       $("errorBar").hidden = true;
-      refreshAll();
+      refreshAll(true);
     });
     $("retryBtn").addEventListener("click", function () {
       state.failures = {};
@@ -1258,7 +1263,8 @@
     return '<svg viewBox="0 0 ' + W + " " + H + '" style="height:240px">' + parts.join("") + "</svg>";
   }
 
-  function refreshAll() {
+  function refreshAll(force) {
+    state.forceRefresh = !!force;
     loadIndices();
     loadStats();
     loadSectors();
@@ -1273,6 +1279,7 @@
     if (state.strategy6) loadStrategy6();
     if (state.strategy7) loadStrategy7();
     if (state.strategy8) loadStrategy8();
+    state.forceRefresh = false;
   }
 
   function init() {
