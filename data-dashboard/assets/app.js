@@ -1282,12 +1282,30 @@
     state.forceRefresh = false;
   }
 
+  /* ---------------- 交易日 14:40 自动刷新 ---------------- */
+  var autoRefreshDate = "";
+
+  function maybeAutoRefresh() {
+    var now = shanghaiNow();
+    if (now.weekday === "Sat" || now.weekday === "Sun") return;
+    if (now.minutes < 880 || now.minutes > 900) return; // 14:40 - 15:00
+    if (autoRefreshDate === now.date) return;
+    autoRefreshDate = now.date;
+    refreshAll(true);
+  }
+
   function init() {
     renderClock();
     setInterval(renderClock, 1000);
     bindUI();
+    maybeAutoRefresh();
     refreshAll();
     highlightNav();
+
+    setInterval(maybeAutoRefresh, 20000);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) maybeAutoRefresh();
+    });
 
     TIMERS.forEach(function (t) {
       setInterval(function () {
