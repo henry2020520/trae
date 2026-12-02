@@ -750,6 +750,23 @@ function limitThreshold(code) {
   return /^(30|68)/.test(code) ? 19.4 : 9.7;
 }
 
+// 各板块涨跌幅限制：北交所 30%、创业板/科创板 20%、主板 10%
+function boardRatio(code) {
+  if (/^(4|8)/.test(code)) return 0.3;
+  if (/^(30|68)/.test(code)) return 0.2;
+  return 0.1;
+}
+
+// 收盘涨停：以前收盘价计算涨停价（四舍五入到分），要求收盘价封在涨停价上
+function isLimitUpBar(bars, i, code) {
+  if (i < 1 || i >= bars.length) return false;
+  const prev = bars[i - 1].close;
+  const close = bars[i].close;
+  if (!(prev > 0) || !(close > 0)) return false;
+  const limit = Math.round(prev * (1 + boardRatio(code)) * 100) / 100;
+  return close >= limit - 0.008;
+}
+
 function strategy1() {
   return cached("strategy1", 180000, async () => {
     const stats = await computeStats();
@@ -844,8 +861,7 @@ function strategy1() {
       let baseIdx = -1;
       for (let i = 1; i < bars.length; i += 1) {
         if (!winSet.has(bars[i].date)) continue;
-        const p = (bars[i].close / bars[i - 1].close - 1) * 100;
-        if (p >= limitThreshold(c.code)) baseIdx = i;
+        if (isLimitUpBar(bars, i, c.code)) baseIdx = i;
       }
       if (baseIdx < 0) {
         reasonStats["窗口内无涨停"] = (reasonStats["窗口内无涨停"] || 0) + 1;
@@ -1013,13 +1029,12 @@ function strategy2() {
 
       let boardIdx = -1;
       for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
-        const pctI = (bars[i].close / bars[i - 1].close - 1) * 100;
-        if (pctI < lim - 0.45) continue;
+        if (!isLimitUpBar(bars, i, c.code)) continue;
         const amp = bars[i - 1].close > 0 ? ((bars[i].high - bars[i].low) / bars[i - 1].close) * 100 : 0;
         const pre5 = avgVol(bars, i, 5);
         const volOk = pre5 > 0 && bars[i].volume >= pre5 * 2;
-        const prevPct = i >= 2 ? (bars[i - 1].close / bars[i - 2].close - 1) * 100 : -99;
-        if (amp >= 1 && volOk && prevPct < lim - 0.45) {
+        const prevIsLimit = i >= 2 && isLimitUpBar(bars, i - 1, c.code);
+        if (amp >= 1 && volOk && !prevIsLimit) {
           boardIdx = i;
           break;
         }
@@ -1100,7 +1115,7 @@ function strategy2() {
         boardLow: b.low,
         boardHigh: b.high,
         signalDate,
-        tag: (sigPct >= lim - 0.45 ? "涨停突破" : "放量突破") + (todayVsBoard >= 1 ? "" : "·量弱首板")
+        tag: (isLimitUpBar(bars, n - 1, c.code) ? "涨停突破" : "放量突破") + (todayVsBoard >= 1 ? "" : "·量弱首板")
       });
     });
 
@@ -1173,17 +1188,15 @@ function strategy22() {
         bump("停牌/无最新行情");
         return;
       }
-      const lim = limitThreshold(c.code);
 
       let boardIdx = -1;
       for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
-        const pctI = (bars[i].close / bars[i - 1].close - 1) * 100;
-        if (pctI < lim - 0.45) continue;
+        if (!isLimitUpBar(bars, i, c.code)) continue;
         const amp = bars[i - 1].close > 0 ? ((bars[i].high - bars[i].low) / bars[i - 1].close) * 100 : 0;
         const pre5 = avgVol(bars, i, 5);
         const volOk = pre5 > 0 && bars[i].volume >= pre5 * 2;
-        const prevPct = i >= 2 ? (bars[i - 1].close / bars[i - 2].close - 1) * 100 : -99;
-        if (amp >= 1 && volOk && prevPct < lim - 0.45) {
+        const prevIsLimit = i >= 2 && isLimitUpBar(bars, i - 1, c.code);
+        if (amp >= 1 && volOk && !prevIsLimit) {
           boardIdx = i;
           break;
         }
@@ -1500,8 +1513,6 @@ function strategy4() {
         bump("停牌/无最新行情");
         return;
       }
-      const lim = limitThreshold(c.code);
-
       const ma30 = [];
       const closes30 = bars.map((b) => b.close);
       for (let i = 0; i < n; i += 1) ma30.push(smaAt(closes30, 30, i));
@@ -1510,8 +1521,7 @@ function strategy4() {
       let maxRun = 0;
       let run = 0;
       for (let i = start40; i < n; i += 1) {
-        const pct = (bars[i].close / bars[i - 1].close - 1) * 100;
-        run = pct >= lim - 0.45 ? run + 1 : 0;
+        run = isLimitUpBar(bars, i, c.code) ? run + 1 : 0;
         if (run > maxRun) maxRun = run;
       }
       const pct = (last.close / bars[n - 2].close - 1) * 100;
@@ -2272,7 +2282,6 @@ function strategy5() {
         bump("停牌/无最新行情");
         return;
       }
-      const lim = limitThreshold(c.code);
       const pct = (last.close / bars[n - 2].close - 1) * 100;
       if (!(pct > 0.5)) {
         bump("今日涨幅不足0.5%");
@@ -2286,8 +2295,7 @@ function strategy5() {
       let maxClose = -Infinity;
       for (let i = winStart; i < n; i += 1) {
         if (bars[i].close > maxClose) maxClose = bars[i].close;
-        const p = (bars[i].close / bars[i - 1].close - 1) * 100;
-        if (p >= lim - 0.2) {
+        if (isLimitUpBar(bars, i, c.code)) {
           limitCount += 1;
           lastLimitDate = bars[i].date;
           lastLimitIdx = i;
@@ -2318,7 +2326,7 @@ function strategy5() {
         maxClose,
         drawdown,
         lastLimitDate,
-        sealed: pct >= lim - 0.2,
+        sealed: isLimitUpBar(bars, n - 1, c.code),
         signalDate
       });
     });
