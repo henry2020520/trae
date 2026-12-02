@@ -2371,7 +2371,7 @@ function computeLadder() {
   return cached("ladder", 90000, async () => {
     const stats = await computeStats();
     const sessionDate = stats.sessionDate;
-    const stocks = stats.limitUps.slice(0, 400);
+    const stocks = stats.limitUps.filter((s) => !/ST/i.test(s.name || "")).slice(0, 400);
     const lbcMap = await fetchEmZtStreaks(sessionDate).catch(() => new Map());
     const results = [];
 
