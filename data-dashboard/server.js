@@ -1032,7 +1032,7 @@ function strategy2() {
         if (!isLimitUpBar(bars, i, c.code)) continue;
         const amp = bars[i - 1].close > 0 ? ((bars[i].high - bars[i].low) / bars[i - 1].close) * 100 : 0;
         const pre5 = avgVol(bars, i, 5);
-        const volOk = pre5 > 0 && bars[i].volume >= pre5 * 2;
+        const volOk = pre5 > 0 && bars[i].volume >= pre5 * 1.4;
         const prevIsLimit = i >= 2 && isLimitUpBar(bars, i - 1, c.code);
         if (amp >= 1 && volOk && !prevIsLimit) {
           boardIdx = i;
@@ -1194,7 +1194,7 @@ function strategy22() {
         if (!isLimitUpBar(bars, i, c.code)) continue;
         const amp = bars[i - 1].close > 0 ? ((bars[i].high - bars[i].low) / bars[i - 1].close) * 100 : 0;
         const pre5 = avgVol(bars, i, 5);
-        const volOk = pre5 > 0 && bars[i].volume >= pre5 * 2;
+        const volOk = pre5 > 0 && bars[i].volume >= pre5 * 1.4;
         const prevIsLimit = i >= 2 && isLimitUpBar(bars, i - 1, c.code);
         if (amp >= 1 && volOk && !prevIsLimit) {
           boardIdx = i;
