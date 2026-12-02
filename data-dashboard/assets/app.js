@@ -286,21 +286,34 @@
     return n >= 0 ? "rgba(255,91,122," + a.toFixed(2) + ")" : "rgba(46,224,154," + a.toFixed(2) + ")";
   }
 
-  function renderSectors() {
-    var grid = $("sectorHeat");
-    var items = state.sectors.slice(0, 15);
+  function heatCellHtml(s) {
+    var cls = num(s.f3) >= 0 ? "up-text" : "down-text";
+    return '<div class="heat-cell" style="background:' + heatColor(s.f3) + '" title="' + esc(s.f14) + " " + fmtPct(s.f3) + '">' +
+      '<span class="h-name">' + esc(s.f14) + "</span>" +
+      '<span class="h-pct ' + cls + '">' + fmtPct(s.f3) + "</span>" +
+      '<span class="h-lead">成交额 ' + fmtAmount(s.f6) + "</span>" +
+      "</div>";
+  }
+
+  function renderHeat(gridId, list, dir, emptyText) {
+    var grid = $(gridId);
+    if (!grid) return;
+    var sorted = list.slice().sort(function (a, b) {
+      var x = num(a.f3) || 0;
+      var y = num(b.f3) || 0;
+      return dir === "up" ? y - x : x - y;
+    });
+    var items = sorted.slice(0, 15);
     if (!items.length) {
-      grid.innerHTML = '<div class="heat-empty">板块数据暂不可用，稍后自动重试</div>';
+      grid.innerHTML = '<div class="heat-empty">' + emptyText + "</div>";
       return;
     }
-    grid.innerHTML = items.map(function (s) {
-      var cls = num(s.f3) >= 0 ? "up-text" : "down-text";
-      return '<div class="heat-cell" style="background:' + heatColor(s.f3) + '" title="' + esc(s.f14) + " " + fmtPct(s.f3) + '">' +
-        '<span class="h-name">' + esc(s.f14) + "</span>" +
-        '<span class="h-pct ' + cls + '">' + fmtPct(s.f3) + "</span>" +
-        '<span class="h-lead">成交额 ' + fmtAmount(s.f6) + "</span>" +
-        "</div>";
-    }).join("");
+    grid.innerHTML = items.map(heatCellHtml).join("");
+  }
+
+  function renderSectors() {
+    renderHeat("sectorHeat", state.sectors, "up", "板块数据暂不可用，稍后自动重试");
+    renderHeat("sectorHeatDown", state.sectors, "down", "板块数据暂不可用，稍后自动重试");
   }
 
   function loadConcepts() {
@@ -313,20 +326,8 @@
   }
 
   function renderConcepts() {
-    var grid = $("conceptHeat");
-    var items = state.concepts.slice(0, 15);
-    if (!items.length) {
-      grid.innerHTML = '<div class="heat-empty">概念数据暂不可用，稍后自动重试</div>';
-      return;
-    }
-    grid.innerHTML = items.map(function (s) {
-      var cls = num(s.f3) >= 0 ? "up-text" : "down-text";
-      return '<div class="heat-cell" style="background:' + heatColor(s.f3) + '" title="' + esc(s.f14) + " " + fmtPct(s.f3) + '">' +
-        '<span class="h-name">' + esc(s.f14) + "</span>" +
-        '<span class="h-pct ' + cls + '">' + fmtPct(s.f3) + "</span>" +
-        '<span class="h-lead">成交额 ' + fmtAmount(s.f6) + "</span>" +
-        "</div>";
-    }).join("");
+    renderHeat("conceptHeat", state.concepts, "up", "概念数据暂不可用，稍后自动重试");
+    renderHeat("conceptHeatDown", state.concepts, "down", "概念数据暂不可用，稍后自动重试");
   }
 
   /* ---------------- 连板天梯 ---------------- */

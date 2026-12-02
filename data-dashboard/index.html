@@ -162,9 +162,13 @@
         <article class="panel span-2">
           <div class="panel-head">
             <h3>行业板块热力</h3>
-            <span class="muted">涨幅前 15</span>
+            <span class="muted">涨幅前 15 · 跌幅前 15</span>
           </div>
           <div class="heat-grid" id="sectorHeat">
+            <div class="heat-empty">加载板块数据…</div>
+          </div>
+          <p class="breadth-note">跌幅前 15</p>
+          <div class="heat-grid" id="sectorHeatDown">
             <div class="heat-empty">加载板块数据…</div>
           </div>
         </article>
@@ -172,9 +176,13 @@
         <article class="panel span-2">
           <div class="panel-head">
             <h3>概念板块热力</h3>
-            <span class="muted">涨幅前 15</span>
+            <span class="muted">涨幅前 15 · 跌幅前 15</span>
           </div>
           <div class="heat-grid" id="conceptHeat">
+            <div class="heat-empty">加载概念数据…</div>
+          </div>
+          <p class="breadth-note">跌幅前 15</p>
+          <div class="heat-grid" id="conceptHeatDown">
             <div class="heat-empty">加载概念数据…</div>
           </div>
         </article>
@@ -600,6 +608,7 @@
         <ul>
           <li><b>数据来源：</b>腾讯证券行情（指数、个股实时行情、日 K）与新浪财经（全市场快照、行业板块、概念板块、榜单），由本服务的同源接口代理并缓存后提供给页面。</li>
           <li><b>涨跌停口径：</b>按各板块涨跌幅限制计算——主板 10%、创业板/科创板 20%、北交所 30%、主板 ST 5%；炸板指当日最高价触及涨停价但当前未封板的个股。</li>
+          <li><b>板块热力：</b>行业、概念板块各按当日涨跌幅排序，分别取涨幅前 15 与跌幅前 15 展示。</li>
           <li><b>战法1口径：</b>信号日往前 8 个交易日内出现过收盘涨停（收盘价封在涨停价上，主板 10%、创业板/科创板 20%），取最后一个涨停日为基准；信号日收阴且收盘价低于涨停日收盘价；涨停日之后至信号日的最低价始终高于涨停日最低价；再按四套缩量口径（前 1 日 50%、前 4 日均量 50%、前 1 日 60%、前 2 日均量 50%）独立命中并标注组合。</li>
           <li><b>战法2口径（N 字结构）：</b>近 8 个交易日首板（收盘封板、换手涨停、非一字板、首板前一日未涨停、首板量≥前5日均量1.4倍）→ 回调 1–7 个交易日，回调段内收盘不破首板最低价、不得再出现收盘涨停（出现即视为二次启动），回调均量≤首板量75%、单日量≤首板量 → 今日放量阳线或涨停，收盘价突破首板以来所有收盘价，且今日最低价高于首板最低价；默认按回调天数倒序。</li>
           <li><b>战法3口径（N 字回调中）：</b>与战法2 同一左段与中段条件（首板量≥前5日均量1.4倍、回调 1–7 日、收盘不破首板最低价、段内不得再涨停、回调均量≤首板量75%、单日量≤首板量），不要求今日反攻；中段收盘站上首板高点不视为右段已发生，仍归入回调中跟踪；默认按回调天数倒序。</li>
