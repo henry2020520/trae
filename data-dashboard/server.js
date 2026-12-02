@@ -1559,13 +1559,18 @@ function strategy4() {
         diag(c, "今日未企稳30日线", { rise, pullback, pct });
         return;
       }
+      if (!(bars[n - 2].low < ma30[n - 2])) {
+        bump("上一交易日未跌破30日线");
+        diag(c, "上一交易日未跌破30日线", { rise, pullback, pct });
+        return;
+      }
       let hold = true;
       for (let i = n - 7; i <= n - 3; i += 1) {
         if (!(bars[i].low >= ma30[i])) hold = false;
       }
       if (!hold) {
-        bump("前6日未守住30日线");
-        diag(c, "前6日未守住30日线", { rise, pullback, pct });
+        bump("T-2至T-6未守住30日线");
+        diag(c, "T-2至T-6未守住30日线", { rise, pullback, pct });
         return;
       }
 
