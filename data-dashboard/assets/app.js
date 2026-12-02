@@ -499,7 +499,7 @@
     }
   }
 
-  /* ---------------- 战法2-2 ---------------- */
+  /* ---------------- 战法3 ---------------- */
   function loadStrategy22() {
     return guard("strategy22", function () {
       return getJSON(apiPath("/api/strategy22"), 150000).then(function (data) {
@@ -519,7 +519,7 @@
 
     var body = $("s22Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法2-2 信号日暂无命中</td></tr>';
+      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法4 信号日暂无命中</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
@@ -556,7 +556,7 @@
     }
   }
 
-  /* ---------------- 战法3 ---------------- */
+  /* ---------------- 战法5 ---------------- */
   function loadStrategy3() {
     $("s3Meta").textContent = "全市场扫描中，约需 20–60 秒…";
     return guard("strategy3", function () {
@@ -586,7 +586,7 @@
 
     var body = $("s3Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法4 信号日暂无命中</td></tr>';
+      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法5 信号日暂无命中</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
@@ -645,7 +645,7 @@
 
     var body = $("s4Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="10" class="table-empty">战法3 信号日暂无命中</td></tr>';
+      body.innerHTML = '<tr><td colspan="10" class="table-empty">战法4 信号日暂无命中</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
@@ -703,7 +703,7 @@
 
     var body = $("s5Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="10" class="table-empty">战法5·宝丰隆 信号日暂无命中</td></tr>';
+      body.innerHTML = '<tr><td colspan="10" class="table-empty">战法6·宝丰隆 信号日暂无命中</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
@@ -737,7 +737,7 @@
     }
   }
 
-  /* ---------------- 战法6 W底 ---------------- */
+  /* ---------------- 战法7 W底 ---------------- */
   function sparkline(values) {
     if (!values || values.length < 2) return "";
     var w = 80;
@@ -839,7 +839,7 @@
     }
   }
 
-  /* ---------------- 战法7 倒锤/背离首金 ---------------- */
+  /* ---------------- 战法8 倒锤/背离首金 ---------------- */
   function loadStrategy7() {
     $("s7Meta").textContent = "全市场扫描中…";
     return guard("strategy7", function () {
@@ -889,7 +889,7 @@
     }).join("");
   }
 
-  /* ---------------- 战法8 雷神之锤 ---------------- */
+  /* ---------------- 战法9 雷神之锤 ---------------- */
   function loadStrategy8() {
     $("s8Meta").textContent = "全市场扫描中…";
     return guard("strategy8", function () {
