@@ -824,9 +824,7 @@ function strategy1() {
     await mapLimit(candidates, 8, async (c) => {
       let bars;
       try {
-        const data = await klineFromSina(c.code, c.market, "101", 25).catch(() =>
-          klineFromTencent(c.code, c.market, "101", 25)
-        );
+        const data = await klineFromTencent(c.code, c.market, "101", 25);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -995,9 +993,7 @@ function strategy2() {
     await mapLimit(candidates, 8, async (c) => {
       let bars;
       try {
-        const data = await klineFromSina(c.code, c.market, "101", 45).catch(() =>
-          klineFromTencent(c.code, c.market, "101", 45)
-        );
+        const data = await klineFromTencent(c.code, c.market, "101", 45);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -1164,9 +1160,7 @@ function strategy22() {
     await mapLimit(candidates, 8, async (c) => {
       let bars;
       try {
-        const data = await klineFromSina(c.code, c.market, "101", 45).catch(() =>
-          klineFromTencent(c.code, c.market, "101", 45)
-        );
+        const data = await klineFromTencent(c.code, c.market, "101", 45);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -1320,9 +1314,7 @@ function strategy3() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromTencent(c.code, c.market, "101", 320).catch(() =>
-          klineFromSina(c.code, c.market, "101", 250)
-        );
+        const data = await klineFromTencent(c.code, c.market, "101", 320);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -1492,9 +1484,7 @@ function strategy4() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromSina(c.code, c.market, "101", 140).catch(() =>
-          klineFromTencent(c.code, c.market, "101", 140)
-        );
+        const data = await klineFromTencent(c.code, c.market, "101", 140);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -1696,9 +1686,7 @@ function strategy8() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromSina(c.code, c.market, "101", 40).catch(() =>
-          klineFromTencent(c.code, c.market, "101", 40)
-        );
+        const data = await klineFromTencent(c.code, c.market, "101", 40);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -1828,9 +1816,7 @@ function strategy7() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromSina(c.code, c.market, "101", 160).catch(() =>
-          klineFromTencent(c.code, c.market, "101", 160)
-        );
+        const data = await klineFromTencent(c.code, c.market, "101", 160);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -2075,9 +2061,7 @@ function strategy6() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromSina(c.code, c.market, "101", 70).catch(() =>
-          klineFromTencent(c.code, c.market, "101", 70)
-        );
+        const data = await klineFromTencent(c.code, c.market, "101", 70);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -2260,9 +2244,7 @@ function strategy5() {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineFromSina(c.code, c.market, "101", 45).catch(() =>
-          klineFromTencent(c.code, c.market, "101", 45)
-        );
+        const data = await klineFromTencent(c.code, c.market, "101", 45);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -2379,9 +2361,7 @@ function computeLadder() {
     await mapLimit(stocks, 6, async (s) => {
       let streak = 1;
       try {
-        const data = await klineFromTencent(s.code, s.market, "101", 25).catch(() =>
-          klineFromSina(s.code, s.market, "101", 25)
-        );
+        const data = await klineFromTencent(s.code, s.market, "101", 25);
         const bars = parseKlineRows(data.klines).filter((b) => b.close != null);
         if (bars.length >= 2) {
           let idx = bars.length - 1;
@@ -2492,20 +2472,32 @@ function normalizeKline(rows, name) {
   return { name: name || "", klines: out };
 }
 
+const KLINE_HOSTS = [
+  "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get",
+  "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+];
+
 async function klineFromTencent(code, market, klt, lmt) {
   const symbol = `${PREFIX[market]}${code}`;
   const key = klt === "102" ? "week" : klt === "103" ? "month" : "day";
-  const url =
-    `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${symbol},${key},,,${lmt},qfq`;
-  const buf = await fetchBuffer(url, 9000, { referer: "https://gu.qq.com/" });
-  const json = JSON.parse(buf.toString("utf8"));
-  if (!json || json.code !== 0 || !json.data || !json.data[symbol]) throw new Error("K线数据为空");
-  const node = json.data[symbol];
-  const rows = node["qfq" + key] || node[key] || [];
-  let name = "";
-  if (node.qt && node.qt[symbol] && Array.isArray(node.qt[symbol])) name = node.qt[symbol][1];
-  if (!rows.length) throw new Error("K线数据为空");
-  return normalizeKline(rows, name);
+  const query = `${symbol},${key},,,${lmt},qfq`;
+  let lastErr = null;
+  for (const host of KLINE_HOSTS) {
+    try {
+      const buf = await fetchBuffer(`${host}?param=${query}`, 9000, { referer: "https://gu.qq.com/" });
+      const json = JSON.parse(buf.toString("utf8"));
+      if (!json || json.code !== 0 || !json.data || !json.data[symbol]) throw new Error("K线数据为空");
+      const node = json.data[symbol];
+      const rows = node["qfq" + key] || node[key] || [];
+      let name = "";
+      if (node.qt && node.qt[symbol] && Array.isArray(node.qt[symbol])) name = node.qt[symbol][1];
+      if (!rows.length) throw new Error("K线数据为空");
+      return normalizeKline(rows, name);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error("K线数据为空");
 }
 
 async function klineFromSina(code, market, klt, lmt) {
