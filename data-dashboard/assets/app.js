@@ -575,8 +575,29 @@
   function loadStrategy5() {
     $("s5Meta").textContent = "全市场扫描中，约需 20–60 秒…";
     return guard("strategy5", function () {
-      return getJSON(apiPath("/api/strategy5"), 150000).then(function (data) {
-        state.strategy5 = data;
+      return Promise.all([
+        getJSON(apiPath("/api/strategy5?shard=0&of=2"), 150000),
+        getJSON(apiPath("/api/strategy5?shard=1&of=2"), 150000)
+      ]).then(function (res) {
+        var a = (res[0] && res[0].data) || {};
+        var b = (res[1] && res[1].data) || {};
+        var hits = (a.hits || []).concat(b.hits || []).sort(function (x, y) {
+          return num(y.drawdown) - num(x.drawdown);
+        }).slice(0, 120);
+        var reasonStats = {};
+        [a.reasonStats, b.reasonStats].forEach(function (m) {
+          Object.keys(m || {}).forEach(function (k) {
+            reasonStats[k] = (reasonStats[k] || 0) + m[k];
+          });
+        });
+        state.strategy5 = {
+          signalDate: a.signalDate || b.signalDate,
+          universe: (num(a.universe) || 0) + (num(b.universe) || 0),
+          hits: hits,
+          reasonStats: reasonStats,
+          diagnostics: (a.diagnostics || []).concat(b.diagnostics || []).slice(0, 10),
+          updatedAt: a.updatedAt || b.updatedAt
+        };
         renderStrategy5();
         touchUpdated();
       });

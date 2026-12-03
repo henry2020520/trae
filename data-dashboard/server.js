@@ -1313,8 +1313,9 @@ function emaSeries(values, period) {
   return out;
 }
 
-function strategy5() {
-  return cached("strategy5", 1800000, async () => {
+function strategy5(shard, of) {
+  const shardKey = of > 1 ? "strategy5-" + shard + "of" + of : "strategy5";
+  return cached(shardKey, 1800000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
@@ -1336,6 +1337,7 @@ function strategy5() {
       const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
       universe.push({ code, name, market: m == null ? 0 : m });
     });
+    const scanList = of > 1 ? universe.filter((u, i) => i % of === shard) : universe;
 
     const hits = [];
     const diagnostics = [];
@@ -1346,7 +1348,7 @@ function strategy5() {
     const diag = (c, reason, extra) =>
       diagnostics.push(Object.assign({ code: c.code, name: c.name, reason }, extra || {}));
 
-    await mapLimit(universe, 14, async (c) => {
+    await mapLimit(scanList, 14, async (c) => {
       let bars;
       try {
         const data = await klineQfq(c.code, c.market, "101", 320);
@@ -1474,7 +1476,7 @@ function strategy5() {
 
     return {
       signalDate,
-      universe: universe.length,
+      universe: scanList.length,
       hits: hits.slice(0, 120),
       reasonStats,
       diagnostics: diagnostics.slice(0, 10),
@@ -2712,6 +2714,9 @@ async function handleApi(req, res, url) {
   const p = url.pathname;
   if (url.searchParams.get("refresh") === "1") {
     STRATEGY_CACHE_KEYS.forEach((k) => cache.delete(k));
+    Array.from(cache.keys()).forEach((k) => {
+      if (String(k).indexOf("strategy5-") === 0) cache.delete(k);
+    });
     cache.delete("scan");
   }
   try {
@@ -2724,7 +2729,11 @@ async function handleApi(req, res, url) {
     else if (p === "/api/strategy1") data = await strategy1();
     else if (p === "/api/strategy2") data = await strategy2();
     else if (p === "/api/strategy3") data = await strategy3();
-    else if (p === "/api/strategy5") data = await strategy5();
+    else if (p === "/api/strategy5") {
+      const of = Math.max(1, Math.min(4, Number(url.searchParams.get("of")) || 1));
+      const shard = Math.max(0, Math.min(of - 1, Number(url.searchParams.get("shard")) || 0));
+      data = await strategy5(shard, of);
+    }
     else if (p === "/api/strategy4") data = await strategy4();
     else if (p === "/api/strategy6") data = await strategy6();
     else if (p === "/api/strategy7") data = await strategy7();
