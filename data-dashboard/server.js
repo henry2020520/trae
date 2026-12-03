@@ -1425,10 +1425,10 @@ function strategy5() {
         return;
       }
 
-      const ema12 = emaSeries(closes, 12);
-      const ema26 = emaSeries(closes, 26);
+      const ema12 = emaSeries(closes, 10);
+      const ema26 = emaSeries(closes, 20);
       const dif = closes.map((_, i) => ema12[i] - ema26[i]);
-      const dea = emaSeries(dif, 9);
+      const dea = emaSeries(dif, 8);
       if (!(dif[n - 1] > dea[n - 1])) {
         bump("MACD当前未金叉");
         diag(c, "MACD当前未金叉", { drawdown, pct });
@@ -1885,13 +1885,13 @@ function strategy8() {
       const lows = bars.map((b) => b.low);
       const highs = bars.map((b) => b.high);
       const vols = bars.map((b) => b.volume);
-      const ema12 = emaSeries(closes, 12);
-      const ema26 = emaSeries(closes, 26);
+      const ema12 = emaSeries(closes, 10);
+      const ema26 = emaSeries(closes, 20);
       const dif = closes.map((v, i) => ema12[i] - ema26[i]);
-      const dea = emaSeries(dif, 9);
+      const dea = emaSeries(dif, 8);
       const ma5 = maSeries(closes, 5);
       const ma20 = maSeries(closes, 20);
-      const rsi = rsiWilder(closes, 6);
+      const rsi = rsiWilder(closes, 5);
 
       const macdCross = [];
       const maCross = [];
