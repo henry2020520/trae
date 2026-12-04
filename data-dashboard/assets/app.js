@@ -418,7 +418,7 @@
     });
     Array.prototype.forEach.call(document.querySelectorAll("#modeTabs button"), function (btn) {
       var m = btn.getAttribute("data-mode");
-      btn.textContent = (m === "all" ? "全部" : "模式" + m) + " " + (counts[m] || 0);
+      btn.textContent = (m === "all" ? "全部" : "模式" + m) + "（" + (counts[m] || 0) + "）";
     });
 
     $("s1Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
