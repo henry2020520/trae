@@ -28,10 +28,6 @@
         <svg viewBox="0 0 24 24"><path d="M5 3h4v7h6V6h4v15H5V3Zm2 13h2v3H7v-3Zm4-2h2v5h-2v-5Zm4-3h2v8h-2v-8Z"/></svg>
         连板天梯
       </a>
-      <a class="nav-item" href="#etf" data-nav>
-        <svg viewBox="0 0 24 24"><path d="M3 17h3v4H3v-4Zm5-6h3v10H8V11Zm5-5h3v15h-3V6Zm5 8h3v7h-3v-7Z"/></svg>
-        ETF资金
-      </a>
       <a class="nav-item" href="#screener" data-nav>
         <svg viewBox="0 0 24 24"><path d="M3 5h18v2H3V5Zm2 5h14v2H5v-2Zm3 5h8v2H8v-2Z"/></svg>
         战法
@@ -204,50 +200,6 @@
           <div class="heat-empty">加载连板数据…</div>
         </div>
         <p class="breadth-note" id="ladderNote">连续涨停天数按前复权日 K 逐日推算；封板状态以最新价格为基准。</p>
-      </article>
-    </section>
-
-    <!-- ============ ETF资金 ============ -->
-    <section class="section" id="etf">
-      <div class="section-head">
-        <div>
-          <h2>ETF资金流</h2>
-          <p>盘中分时累计与近 60 日主力净流入（场内口径，非申赎数据）</p>
-        </div>
-        <span class="module-tag" id="etfMeta">未加载</span>
-      </div>
-
-      <article class="panel">
-        <div class="etf-live-head">
-          <div class="etf-live-nums" id="etfLiveNums">全A：-- · 宽基：--</div>
-          <div class="etf-legend" id="etfLegend">
-            <button class="active" data-etf="all">全A</button>
-            <button class="active" data-etf="broad">宽基</button>
-            <button data-etf="industry">行业</button>
-            <button data-etf="strategy">策略</button>
-            <button data-etf="gold">黄金</button>
-          </div>
-        </div>
-        <div class="etf-chart" id="etfMinuteChart">
-          <p class="breadth-note">进入本页后加载盘中资金流…</p>
-        </div>
-        <p class="breadth-note" id="etfNote">口径：今日净流入与近 60 日为主力资金净额（新浪 ETF 场内口径）；盘中曲线由 5 分钟成交额按涨跌方向累计估算，并按今日净额校准，形态仅供参考。样本 18 只主要 ETF（宽基 6、行业 8、策略 2、黄金 2），单位亿元。</p>
-      </article>
-
-      <article class="panel" style="margin-top:16px">
-        <div class="etf-live-head">
-          <div class="etf-live-nums" id="etfHistNums">昨日净流入：-- · 近60日：--</div>
-          <div class="etf-legend" id="etfHistTabs">
-            <button class="active" data-hist="all">全A</button>
-            <button data-hist="broad">宽基</button>
-            <button data-hist="industry">行业</button>
-            <button data-hist="strategy">策略</button>
-            <button data-hist="gold">黄金</button>
-          </div>
-        </div>
-        <div class="etf-chart" id="etfDailyChart">
-          <p class="breadth-note">加载中…</p>
-        </div>
       </article>
     </section>
 

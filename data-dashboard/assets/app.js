@@ -19,10 +19,6 @@
     s2Days: "desc",
     s3Days: "desc",
     s8Rule: "all",
-    etfFlow: null,
-    etfLoading: false,
-    etfVisible: { all: true, broad: true, industry: false, strategy: false, gold: false },
-    etfHist: "all",
     s7Sort: { key: "distNeck", dir: "asc" },
     s5Sort: { dir: "desc" },
     s7Chips: { today: false, neck: false, shrink: false },
@@ -1135,27 +1131,6 @@
       }
     });
 
-    $("etfLegend").addEventListener("click", function (e) {
-      var b = e.target.closest("[data-etf]");
-      if (!b) return;
-      var k = b.getAttribute("data-etf");
-      state.etfVisible[k] = !state.etfVisible[k];
-      b.classList.toggle("active", state.etfVisible[k]);
-      if (state.etfFlow && state.etfFlow.minute) {
-        $("etfMinuteChart").innerHTML = etfLineSvg(state.etfFlow.minute.axis, state.etfFlow.minute.series);
-      }
-    });
-
-    $("etfHistTabs").addEventListener("click", function (e) {
-      var b = e.target.closest("[data-hist]");
-      if (!b) return;
-      Array.prototype.forEach.call($("etfHistTabs").children, function (x) {
-        x.classList.toggle("active", x === b);
-      });
-      state.etfHist = b.getAttribute("data-hist");
-      renderEtfDaily();
-    });
-
     var menu = $("menuBtn");
     var scrim = $("scrim");
     var sidebar = $("sidebar");
@@ -1172,11 +1147,8 @@
       a.addEventListener("click", function () {
         sidebar.classList.remove("open");
         scrim.classList.remove("show");
-        if (a.getAttribute("href") === "#etf") loadEtfFlow();
       });
     });
-
-    if (location.hash === "#etf") loadEtfFlow();
 
     window.addEventListener("scroll", highlightNav, { passive: true });
   }
@@ -1192,130 +1164,6 @@
     document.querySelectorAll("[data-nav]").forEach(function (a) {
       a.classList.toggle("active", a.getAttribute("href") === "#" + current);
     });
-  }
-
-  /* ---------------- ETF 资金流 ---------------- */
-  var ETF_COLORS = { all: "#5b8cff", broad: "#f5a623", industry: "#a78bfa", strategy: "#2ee09a", gold: "#f7c948" };
-
-  function fmtYi(v) {
-    if (v == null || isNaN(v)) return "--";
-    return (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "亿";
-  }
-
-  function loadEtfFlow() {
-    if (state.etfFlow || state.etfLoading) return;
-    state.etfLoading = true;
-    $("etfMeta").textContent = "加载中…";
-    guard("etfflow", function () {
-      return getJSON("/api/etfflow", 180000).then(function (data) {
-        state.etfFlow = data;
-        state.etfLoading = false;
-        renderEtfAll();
-        touchUpdated();
-      });
-    }).catch(function () {
-      state.etfLoading = false;
-    });
-  }
-
-  function renderEtfAll() {
-    var d = state.etfFlow;
-    if (!d) return;
-    var m = d.minute;
-    if (!m || !m.axis.length) {
-      $("etfMeta").textContent = "数据源暂不可用";
-      $("etfMinuteChart").innerHTML = '<p class="breadth-note">东财资金流接口暂不可用，请稍后刷新。</p>';
-      $("etfDailyChart").innerHTML = '<p class="breadth-note">历史数据暂不可用。</p>';
-      return;
-    }
-    $("etfMeta").textContent = "更新 " + (d.asOf || "--") + " · 样本 " + (m.ok || 0) + "/" + (m.total || 0) + "（分时估算）";
-    var nums = d.today && d.today.all != null ? d.today : m.last;
-    $("etfLiveNums").innerHTML =
-      '<span style="color:' + ETF_COLORS.all + '">全A ' + fmtYi(nums.all) + "</span> · " +
-      '<span style="color:' + ETF_COLORS.broad + '">宽基 ' + fmtYi(nums.broad) + "</span> · " +
-      '<span style="color:' + ETF_COLORS.industry + '">行业 ' + fmtYi(nums.industry) + "</span> · " +
-      '<span style="color:' + ETF_COLORS.gold + '">黄金 ' + fmtYi(nums.gold) + "</span>";
-    $("etfMinuteChart").innerHTML = etfLineSvg(m.axis, m.series);
-    Array.prototype.forEach.call($("etfLegend").querySelectorAll("button"), function (b) {
-      b.classList.toggle("active", !!state.etfVisible[b.getAttribute("data-etf")]);
-    });
-    renderEtfDaily();
-  }
-
-  function etfLineSvg(axis, series) {
-    var keys = Object.keys(series).filter(function (k) { return state.etfVisible[k]; });
-    var W = 680, H = 260, L = 48, R = 48, T = 14, B = 26;
-    var max = 0.01;
-    keys.forEach(function (k) {
-      series[k].forEach(function (v) { if (Math.abs(v) > max) max = Math.abs(v); });
-    });
-    max *= 1.1;
-    var n = axis.length || 1;
-    var px = function (i) { return L + (n <= 1 ? 0 : (W - L - R) * i / (n - 1)); };
-    var py = function (v) { return T + (H - T - B) / 2 - v / max * ((H - T - B) / 2); };
-    var parts = ['<line x1="' + L + '" y1="' + py(0).toFixed(1) + '" x2="' + (W - R) + '" y2="' + py(0).toFixed(1) + '" stroke="rgba(126,145,190,0.25)"/>'];
-    [max, 0, -max].forEach(function (v) {
-      parts.push('<text x="' + (L - 6) + '" y="' + (py(v) + 3).toFixed(1) + '" fill="#8b98b8" font-size="11" text-anchor="end">' + v.toFixed(0) + "</text>");
-    });
-    keys.forEach(function (k) {
-      var d = series[k].map(function (v, i) {
-        return (i ? "L" : "M") + px(i).toFixed(1) + "," + py(v).toFixed(1);
-      }).join("");
-      parts.push('<path d="' + d + '" fill="none" stroke="' + ETF_COLORS[k] + '" stroke-width="1.6" stroke-linejoin="round"/>');
-    });
-    [0, Math.floor((n - 1) / 2), n - 1].forEach(function (i) {
-      parts.push('<text x="' + px(i).toFixed(1) + '" y="' + (H - 6) + '" fill="#8b98b8" font-size="11" text-anchor="' + (i === 0 ? "start" : i === n - 1 ? "end" : "middle") + '">' + axis[i] + "</text>");
-    });
-    return '<svg viewBox="0 0 ' + W + " " + H + '" style="height:260px">' + parts.join("") + "</svg>";
-  }
-
-  function renderEtfDaily() {
-    var d = state.etfFlow;
-    if (!d || !d.daily || !d.daily.axis.length) {
-      $("etfHistNums").textContent = "昨日净流入：-- · 近60日：--";
-      $("etfDailyChart").innerHTML = '<p class="breadth-note">历史数据暂不可用。</p>';
-      return;
-    }
-    var axis = d.daily.axis;
-    var series = d.daily.series[state.etfHist] || [];
-    var sum = 0;
-    var cnt = 0;
-    for (var i = Math.max(0, series.length - 60); i < series.length; i += 1) {
-      sum += series[i];
-      cnt += 1;
-    }
-    var last = series.length > 1 ? series[series.length - 2] : series[series.length - 1];
-    $("etfHistNums").innerHTML = "昨日净流入：<b>" + fmtYi(last) + "</b> · 近 " + cnt + " 日：" + fmtYi(sum);
-    $("etfDailyChart").innerHTML = etfBarSvg(axis, series);
-  }
-
-  function etfBarSvg(axis, series) {
-    var W = 680, H = 240, L = 48, R = 12, T = 12, B = 24;
-    var start = Math.max(0, axis.length - 60);
-    var xs = axis.slice(start);
-    var vs = series.slice(start);
-    var max = 0.01;
-    vs.forEach(function (v) { if (Math.abs(v) > max) max = Math.abs(v); });
-    max *= 1.1;
-    var n = vs.length;
-    var slot = (W - L - R) / Math.max(n, 1);
-    var py = function (v) { return T + (H - T - B) / 2 - v / max * ((H - T - B) / 2); };
-    var parts = ['<line x1="' + L + '" y1="' + py(0).toFixed(1) + '" x2="' + (W - R) + '" y2="' + py(0).toFixed(1) + '" stroke="rgba(126,145,190,0.25)"/>'];
-    vs.forEach(function (v, i) {
-      var top = v >= 0 ? py(v) : py(0);
-      var h = Math.max(1, Math.abs(py(v) - py(0)));
-      var x = L + slot * i + slot * 0.2;
-      var w = Math.max(1, slot * 0.6);
-      parts.push('<rect x="' + x.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + (v >= 0 ? "#ff5b7a" : "#2ee09a") + '" opacity="0.9"/>');
-    });
-    [max, 0, -max].forEach(function (v) {
-      parts.push('<text x="' + (L - 6) + '" y="' + (py(v) + 3).toFixed(1) + '" fill="#8b98b8" font-size="11" text-anchor="end">' + v.toFixed(0) + "</text>");
-    });
-    if (n) {
-      parts.push('<text x="' + L + '" y="' + (H - 6) + '" fill="#8b98b8" font-size="11">' + xs[0] + "</text>");
-      parts.push('<text x="' + (W - R) + '" y="' + (H - 6) + '" fill="#8b98b8" font-size="11" text-anchor="end">' + xs[n - 1] + "</text>");
-    }
-    return '<svg viewBox="0 0 ' + W + " " + H + '" style="height:240px">' + parts.join("") + "</svg>";
   }
 
   function refreshAll(force) {
