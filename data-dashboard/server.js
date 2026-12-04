@@ -757,10 +757,13 @@ function strategy1() {
       const refIdx = bars.findIndex((b) => b.date === "2026-12-03");
       const refVol = refIdx >= 0 ? bars[refIdx].volume : 0;
       const modes = [];
-      if (maxVol > 0 && vol <= maxVol * 0.3) modes.push(1);
-      if (maxVol > 0 && vol <= maxVol * 0.4) modes.push(2);
-      if (maxVol > 0 && vol <= maxVol * 0.5) modes.push(3);
-      if (maxVol > 0 && vol <= maxVol * 0.6) modes.push(4);
+      if (maxVol > 0) {
+        const r = vol / maxVol;
+        if (r <= 0.3) modes.push(1);
+        else if (r <= 0.4) modes.push(2);
+        else if (r <= 0.5) modes.push(3);
+        else if (r <= 0.6) modes.push(4);
+      }
       if (refVol > 0 && vol <= refVol * 0.5) modes.push(5);
       const volRatio = maxVol > 0 ? (vol / maxVol) * 100 : null;
       if (!modes.length) {
@@ -788,7 +791,7 @@ function strategy1() {
       });
     });
 
-    hits.sort((a, b) => b.modes.length - a.modes.length || (a.volRatio || 999) - (b.volRatio || 999));
+    hits.sort((a, b) => Math.min(...a.modes) - Math.min(...b.modes) || (a.volRatio || 999) - (b.volRatio || 999));
     diagnostics.sort((a, b) => (a.volRatio || 999) - (b.volRatio || 999));
 
     return {

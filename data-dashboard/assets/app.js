@@ -412,6 +412,15 @@
       return h.modes.indexOf(Number(mode)) !== -1;
     });
 
+    var counts = { all: hits.length };
+    hits.forEach(function (h) {
+      (h.modes || []).forEach(function (m) { counts[m] = (counts[m] || 0) + 1; });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#modeTabs button"), function (btn) {
+      var m = btn.getAttribute("data-mode");
+      btn.textContent = (m === "all" ? "全部" : "模式" + m) + " " + (counts[m] || 0);
+    });
+
     $("s1Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
     $("s1Scope").textContent = "候选 " + data.candidates + " 只 · 涨停池 " + poolLabel(data.poolSource) +
       " · 窗口 " + (data.windowDates || []).join("~");
