@@ -669,7 +669,6 @@ function strategy1() {
         const snap = snapshot.get(code);
         const cleanName = (snap && snap.name) || name;
         if (isBoardExcluded(code, cleanName)) return;
-        if (snapshotValid && snap && snap.pct != null && snap.pct >= 0) return;
         const market = /^6/.test(code) ? 1 : snap && snap.market != null ? snap.market : 0;
         candidates.push({ code, name: cleanName, market, pct: snap ? snap.pct : null });
       });
@@ -681,7 +680,7 @@ function strategy1() {
         const pct = toNum(r.changepercent);
         const amount = toNum(r.amount);
         const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
-        if (pct == null || pct >= 0) return;
+        if (pct == null) return;
         if (isBoardExcluded(code, r.name)) return;
         if (!amount || amount < 1e7) return;
         candidates.push({ code, name: r.name, market: m == null ? 0 : m, pct });
@@ -696,7 +695,7 @@ function strategy1() {
     await mapLimit(candidates, 8, async (c) => {
       let bars;
       try {
-        const data = await klineQfq(c.code, c.market, "101", 25);
+        const data = await klineQfq(c.code, c.market, "101", 30);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
@@ -709,17 +708,33 @@ function strategy1() {
         return;
       }
       const sigPct = (last.close / bars[bars.length - 2].close - 1) * 100;
-      if (!(sigPct < 0)) {
-        reasonStats["当日未收阴"] = (reasonStats["当日未收阴"] || 0) + 1;
-        return;
-      }
+      const limitPct = /^(30|688)/.test(c.code) ? 19.4 : 9.7;
+      const pctAt = (i) => (bars[i].close / bars[i - 1].close - 1) * 100;
+
       let baseIdx = -1;
-      for (let i = 1; i < bars.length; i += 1) {
+      for (let i = 1; i < bars.length - 1; i += 1) {
         if (!winSet.has(bars[i].date)) continue;
-        if (isLimitUpBar(bars, i, c.code)) baseIdx = i;
+        if (pctAt(i) < limitPct) continue;
+        if (!(bars[i].volume > bars[i - 1].volume)) continue;
+        baseIdx = i;
       }
       if (baseIdx < 0) {
-        reasonStats["窗口内无涨停"] = (reasonStats["窗口内无涨停"] || 0) + 1;
+        reasonStats["窗口内无有效涨停"] = (reasonStats["窗口内无有效涨停"] || 0) + 1;
+        return;
+      }
+      const nextIdx = baseIdx + 1;
+      if (nextIdx >= bars.length) {
+        reasonStats["缺少涨停次日"] = (reasonStats["缺少涨停次日"] || 0) + 1;
+        return;
+      }
+      if (!(bars[nextIdx].volume > bars[baseIdx].volume)) {
+        reasonStats["次日未放量"] = (reasonStats["次日未放量"] || 0) + 1;
+        diagnostics.push({ code: c.code, name: c.name, reason: "次日量能未高于涨停日", pct: sigPct });
+        return;
+      }
+      if (pctAt(nextIdx) >= limitPct) {
+        reasonStats["次日再涨停"] = (reasonStats["次日再涨停"] || 0) + 1;
+        diagnostics.push({ code: c.code, name: c.name, reason: "次日收盘涨停", pct: sigPct });
         return;
       }
       if (!(last.close < bars[baseIdx].close)) {
@@ -727,33 +742,27 @@ function strategy1() {
         diagnostics.push({ code: c.code, name: c.name, reason: "未回调", pct: sigPct });
         return;
       }
-      let minLow = Infinity;
-      for (let i = baseIdx + 1; i < bars.length; i += 1) {
-        if (bars[i].low < minLow) minLow = bars[i].low;
+      let minClose = Infinity;
+      for (let i = nextIdx; i < bars.length; i += 1) {
+        if (bars[i].close < minClose) minClose = bars[i].close;
       }
-      if (!(minLow > bars[baseIdx].low)) {
-        reasonStats["跌破涨停日低点"] = (reasonStats["跌破涨停日低点"] || 0) + 1;
-        diagnostics.push({ code: c.code, name: c.name, reason: "跌破涨停日低点", pct: sigPct });
+      if (!(minClose >= bars[baseIdx].low)) {
+        reasonStats["收盘跌破涨停日低点"] = (reasonStats["收盘跌破涨停日低点"] || 0) + 1;
+        diagnostics.push({ code: c.code, name: c.name, reason: "收盘跌破涨停日低点", pct: sigPct });
         return;
       }
+
       const vol = last.volume;
-      const prev = bars[bars.length - 2].volume;
-      const avg = (n) => {
-        let sum = 0;
-        let cnt = 0;
-        for (let i = bars.length - 1 - n; i <= bars.length - 2; i += 1) {
-          if (i >= 0) {
-            sum += bars[i].volume;
-            cnt += 1;
-          }
-        }
-        return cnt ? sum / cnt : 0;
-      };
+      const maxVol = Math.max(bars[baseIdx].volume, bars[nextIdx].volume);
+      const refIdx = bars.findIndex((b) => b.date === "2026-12-03");
+      const refVol = refIdx >= 0 ? bars[refIdx].volume : 0;
       const modes = [];
-      if (prev > 0 && vol <= prev * 0.5) modes.push(1);
-      if (avg(4) > 0 && vol <= avg(4) * 0.5) modes.push(2);
-      if (prev > 0 && vol <= prev * 0.6) modes.push(3);
-      if (avg(2) > 0 && vol <= avg(2) * 0.5) modes.push(4);
+      if (maxVol > 0 && vol <= maxVol * 0.3) modes.push(1);
+      if (maxVol > 0 && vol <= maxVol * 0.4) modes.push(2);
+      if (maxVol > 0 && vol <= maxVol * 0.5) modes.push(3);
+      if (maxVol > 0 && vol <= maxVol * 0.6) modes.push(4);
+      if (refVol > 0 && vol <= refVol * 0.5) modes.push(5);
+      const volRatio = maxVol > 0 ? (vol / maxVol) * 100 : null;
       if (!modes.length) {
         reasonStats["缩量不达标"] = (reasonStats["缩量不达标"] || 0) + 1;
         diagnostics.push({
@@ -761,7 +770,7 @@ function strategy1() {
           name: c.name,
           reason: "缩量不达标",
           pct: sigPct,
-          volRatio: prev > 0 ? (vol / prev) * 100 : null
+          volRatio
         });
         return;
       }
@@ -772,7 +781,7 @@ function strategy1() {
         pct: sigPct,
         close: last.close,
         volume: vol,
-        volRatio: prev > 0 ? (vol / prev) * 100 : null,
+        volRatio,
         baseDate: bars[baseIdx].date,
         baseClose: bars[baseIdx].close,
         modes
