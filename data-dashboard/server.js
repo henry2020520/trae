@@ -37,6 +37,15 @@ const MIME = {
   ".txt": "text/plain; charset=utf-8"
 };
 
+function strategyKey(base, shard, of) {
+  return of > 1 ? base + "-" + shard + "of" + of : base;
+}
+
+function shardRows(rows, shard, of) {
+  if (!of || of <= 1) return rows;
+  return rows.filter((_, i) => i % of === shard);
+}
+
 /* ---------------- 缓存 ---------------- */
 const cache = new Map();
 let lastGoodStats = null;
@@ -1485,10 +1494,10 @@ function strategy5(shard, of) {
   });
 }
 
-function strategy4() {
-  return cached("strategy4", 1800000, async () => {
+function strategy4(shard, of) {
+  return cached(strategyKey("strategy4", shard, of), 1800000, async () => {
     const stats = await computeStats();
-    const rows = await scanMarket();
+    const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 12).catch(() =>
       klineFromSina("000001", 1, "101", 12)
@@ -1692,9 +1701,9 @@ function hammerCheck(bar) {
   };
 }
 
-function strategy9() {
-  return cached("strategy9", 600000, async () => {
-    const rows = await scanMarket();
+function strategy9(shard, of) {
+  return cached(strategyKey("strategy9", shard, of), 600000, async () => {
+    const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
       klineFromSina("000001", 1, "101", 30)
@@ -1834,9 +1843,9 @@ function strategy9() {
   });
 }
 
-function strategy8() {
-  return cached("strategy8", 900000, async () => {
-    const rows = await scanMarket();
+function strategy8(shard, of) {
+  return cached(strategyKey("strategy8", shard, of), 900000, async () => {
+    const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
       klineFromSina("000001", 1, "101", 30)
@@ -2072,9 +2081,9 @@ function strategy8() {
   });
 }
 
-function strategy7() {
-  return cached("strategy7", 900000, async () => {
-    const rows = await scanMarket();
+function strategy7(shard, of) {
+  return cached(strategyKey("strategy7", shard, of), 900000, async () => {
+    const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 60).catch(() =>
       klineFromSina("000001", 1, "101", 60)
@@ -2258,10 +2267,10 @@ function strategy7() {
   });
 }
 
-function strategy6() {
-  return cached("strategy6", 900000, async () => {
+function strategy6(shard, of) {
+  return cached(strategyKey("strategy6", shard, of), 900000, async () => {
     const stats = await computeStats();
-    const rows = await scanMarket();
+    const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
       klineFromSina("000001", 1, "101", 30)
@@ -2712,10 +2721,12 @@ const STRATEGY_CACHE_KEYS = [
 
 async function handleApi(req, res, url) {
   const p = url.pathname;
+  const ofParam = Math.max(1, Math.min(4, Number(url.searchParams.get("of")) || 1));
+  const shardParam = Math.max(0, Math.min(ofParam - 1, Number(url.searchParams.get("shard")) || 0));
   if (url.searchParams.get("refresh") === "1") {
     STRATEGY_CACHE_KEYS.forEach((k) => cache.delete(k));
     Array.from(cache.keys()).forEach((k) => {
-      if (String(k).indexOf("strategy5-") === 0) cache.delete(k);
+      if (/^strategy\d+-\dof\d+$/.test(String(k))) cache.delete(k);
     });
     cache.delete("scan");
   }
@@ -2729,16 +2740,12 @@ async function handleApi(req, res, url) {
     else if (p === "/api/strategy1") data = await strategy1();
     else if (p === "/api/strategy2") data = await strategy2();
     else if (p === "/api/strategy3") data = await strategy3();
-    else if (p === "/api/strategy5") {
-      const of = Math.max(1, Math.min(4, Number(url.searchParams.get("of")) || 1));
-      const shard = Math.max(0, Math.min(of - 1, Number(url.searchParams.get("shard")) || 0));
-      data = await strategy5(shard, of);
-    }
-    else if (p === "/api/strategy4") data = await strategy4();
-    else if (p === "/api/strategy6") data = await strategy6();
-    else if (p === "/api/strategy7") data = await strategy7();
-    else if (p === "/api/strategy8") data = await strategy8();
-    else if (p === "/api/strategy9") data = await strategy9();
+    else if (p === "/api/strategy5") data = await strategy5(shardParam, ofParam);
+    else if (p === "/api/strategy4") data = await strategy4(shardParam, ofParam);
+    else if (p === "/api/strategy6") data = await strategy6(shardParam, ofParam);
+    else if (p === "/api/strategy7") data = await strategy7(shardParam, ofParam);
+    else if (p === "/api/strategy8") data = await strategy8(shardParam, ofParam);
+    else if (p === "/api/strategy9") data = await strategy9(shardParam, ofParam);
     else if (p === "/api/etfflow") data = await etfFlow();
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {

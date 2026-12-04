@@ -132,6 +132,31 @@
     return path + (path.indexOf("?") >= 0 ? "&" : "?") + "refresh=1";
   }
 
+  function getSharded(path, of) {
+    var reqs = [];
+    for (var i = 0; i < of; i += 1) {
+      reqs.push(getJSON(apiPath(path + (path.indexOf("?") >= 0 ? "&" : "?") + "shard=" + i + "&of=" + of), 150000));
+    }
+    return Promise.all(reqs).then(function (res) {
+      var base = res[0] || {};
+      var hits = [];
+      var universe = 0;
+      var reasonStats = {};
+      res.forEach(function (d) {
+        if (!d) return;
+        hits = hits.concat(d.hits || []);
+        universe += num(d.universe) || 0;
+        Object.keys(d.reasonStats || {}).forEach(function (k) {
+          reasonStats[k] = (reasonStats[k] || 0) + d.reasonStats[k];
+        });
+      });
+      base.hits = hits;
+      base.universe = universe;
+      if (Object.keys(reasonStats).length) base.reasonStats = reasonStats;
+      return base;
+    });
+  }
+
   function getJSON(path, timeoutMs) {
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, timeoutMs || 45000);
@@ -575,29 +600,11 @@
   function loadStrategy5() {
     $("s5Meta").textContent = "全市场扫描中，约需 20–60 秒…";
     return guard("strategy5", function () {
-      return Promise.all([
-        getJSON(apiPath("/api/strategy5?shard=0&of=2"), 150000),
-        getJSON(apiPath("/api/strategy5?shard=1&of=2"), 150000)
-      ]).then(function (res) {
-        var a = (res[0] && res[0].data) || {};
-        var b = (res[1] && res[1].data) || {};
-        var hits = (a.hits || []).concat(b.hits || []).sort(function (x, y) {
+      return getSharded("/api/strategy5", 2).then(function (data) {
+        data.hits = (data.hits || []).sort(function (x, y) {
           return num(y.drawdown) - num(x.drawdown);
         }).slice(0, 120);
-        var reasonStats = {};
-        [a.reasonStats, b.reasonStats].forEach(function (m) {
-          Object.keys(m || {}).forEach(function (k) {
-            reasonStats[k] = (reasonStats[k] || 0) + m[k];
-          });
-        });
-        state.strategy5 = {
-          signalDate: a.signalDate || b.signalDate,
-          universe: (num(a.universe) || 0) + (num(b.universe) || 0),
-          hits: hits,
-          reasonStats: reasonStats,
-          diagnostics: (a.diagnostics || []).concat(b.diagnostics || []).slice(0, 10),
-          updatedAt: a.updatedAt || b.updatedAt
-        };
+        state.strategy5 = data;
         renderStrategy5();
         touchUpdated();
       });
@@ -664,7 +671,7 @@
   function loadStrategy4() {
     $("s4Meta").textContent = "全市场扫描中，约需 20–60 秒…";
     return guard("strategy4", function () {
-      return getJSON(apiPath("/api/strategy4"), 150000).then(function (data) {
+      return getSharded("/api/strategy4", 2).then(function (data) {
         state.strategy4 = data;
         renderStrategy4();
         touchUpdated();
@@ -722,7 +729,7 @@
   function loadStrategy6() {
     $("s6Meta").textContent = "全市场扫描中…";
     return guard("strategy6", function () {
-      return getJSON(apiPath("/api/strategy6"), 150000).then(function (data) {
+      return getSharded("/api/strategy6", 2).then(function (data) {
         state.strategy6 = data;
         renderStrategy6();
         touchUpdated();
@@ -795,7 +802,7 @@
   function loadStrategy7() {
     $("s7Meta").textContent = "全市场扫描中…";
     return guard("strategy7", function () {
-      return getJSON(apiPath("/api/strategy7"), 150000).then(function (data) {
+      return getSharded("/api/strategy7", 2).then(function (data) {
         state.strategy7 = data;
         renderStrategy7();
         touchUpdated();
@@ -879,7 +886,7 @@
   function loadStrategy8() {
     $("s8Meta").textContent = "全市场扫描中…";
     return guard("strategy8", function () {
-      return getJSON(apiPath("/api/strategy8"), 150000).then(function (data) {
+      return getSharded("/api/strategy8", 2).then(function (data) {
         state.strategy8 = data;
         renderStrategy8();
         touchUpdated();
@@ -929,7 +936,7 @@
   function loadStrategy9() {
     $("s9Meta").textContent = "全市场扫描中…";
     return guard("strategy9", function () {
-      return getJSON(apiPath("/api/strategy9"), 150000).then(function (data) {
+      return getSharded("/api/strategy9", 2).then(function (data) {
         state.strategy9 = data;
         renderStrategy9();
         touchUpdated();
