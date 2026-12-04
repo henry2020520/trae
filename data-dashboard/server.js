@@ -628,8 +628,11 @@ function isLimitUpBar(bars, i, code) {
   return close >= limit - 0.008;
 }
 
-function strategy1() {
-  return cached("strategy1", 180000, async () => {
+function strategy1(shard, of) {
+  shard = shard || 0;
+  of = of || 1;
+  const shardKey = of > 1 ? "strategy1-" + shard + "of" + of : "strategy1";
+  return cached(shardKey, 1800000, async () => {
     const stats = await computeStats();
     const snapshot = new Map();
     const rows = await scanMarket();
@@ -658,41 +661,43 @@ function strategy1() {
     const windowDates = dates.slice(Math.max(0, signalIdx - 8), signalIdx);
     const winSet = new Set(windowDates);
 
-    let poolSource = "东财+同花顺";
-    let pool = new Map();
-    const poolSets = await Promise.all(windowDates.map((d) => fetchPoolMerged(d).catch(() => [])));
-    poolSets.forEach((list) => list.forEach((x) => pool.set(String(x.code), x.name)));
-
-    let candidates = [];
-    if (pool.size >= 30) {
-      pool.forEach((name, code) => {
-        const snap = snapshot.get(code);
-        const cleanName = (snap && snap.name) || name;
-        if (isBoardExcluded(code, cleanName)) return;
-        const market = /^6/.test(code) ? 1 : snap && snap.market != null ? snap.market : 0;
-        candidates.push({ code, name: cleanName, market, pct: snap ? snap.pct : null });
-      });
-    } else {
-      if (!snapshotValid) throw new Error("涨停池数据暂不可用，请稍后重试");
-      poolSource = "snapshot";
+    let universeSource = "全市场扫描";
+    const universe = [];
+    if (snapshotValid) {
       rows.forEach((r) => {
         const code = String(r.code || "");
-        const pct = toNum(r.changepercent);
-        const amount = toNum(r.amount);
+        const name = r.name || "";
+        if (!code || !name) return;
+        if (isBoardExcluded(code, name)) return;
         const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
-        if (pct == null) return;
-        if (isBoardExcluded(code, r.name)) return;
-        if (!amount || amount < 1e7) return;
-        candidates.push({ code, name: r.name, market: m == null ? 0 : m, pct });
+        universe.push({ code, name, market: m == null ? 0 : m });
       });
-      candidates = candidates.slice(0, 500);
+    } else {
+      universeSource = "涨停池（东财+同花顺）";
+      const poolSets = await Promise.all(windowDates.map((d) => fetchPoolMerged(d).catch(() => [])));
+      const seen = new Set();
+      poolSets.forEach((list) =>
+        list.forEach((x) => {
+          const code = String(x.code);
+          if (seen.has(code)) return;
+          seen.add(code);
+          if (isBoardExcluded(code, x.name)) return;
+          const market = /^6/.test(code) ? 1 : /^(0|3)/.test(code) ? 0 : 2;
+          universe.push({ code, name: x.name, market });
+        })
+      );
     }
+    if (!universe.length) throw new Error("行情数据暂不可用，请稍后重试");
+    const scanList = of > 1 ? universe.filter((u, i) => i % of === shard) : universe;
 
     const hits = [];
     const diagnostics = [];
     const reasonStats = {};
+    const bump = (key) => {
+      reasonStats[key] = (reasonStats[key] || 0) + 1;
+    };
 
-    await mapLimit(candidates, 8, async (c) => {
+    await mapLimit(scanList, 14, async (c) => {
       let bars;
       try {
         const data = await klineQfq(c.code, c.market, "101", 30);
@@ -704,42 +709,50 @@ function strategy1() {
       if (bars.length < 3) return;
       const last = bars[bars.length - 1];
       if (last.date !== signalDate) {
-        reasonStats["停牌/无最新行情"] = (reasonStats["停牌/无最新行情"] || 0) + 1;
+        bump("停牌/无最新行情");
         return;
       }
-      const sigPct = (last.close / bars[bars.length - 2].close - 1) * 100;
-      const limitPct = /^(30|688)/.test(c.code) ? 19.4 : 9.7;
-      const pctAt = (i) => (bars[i].close / bars[i - 1].close - 1) * 100;
+      const closeAt = (i) => bars[i].close;
+      const pctAt = (i) => (closeAt(i) / closeAt(i - 1) - 1) * 100;
+      // 涨停判定：收盘价 = 涨停价（前收盘 × (1+涨跌幅限制)，四舍五入到分）
+      const limitRatio = boardRatio(c.code);
+      const isLimitClose = (i) => {
+        if (i < 1) return false;
+        const prevClose = closeAt(i - 1);
+        if (!(prevClose > 0)) return false;
+        const limitPrice = Math.round(prevClose * (1 + limitRatio) * 100) / 100;
+        return Math.abs(closeAt(i) - limitPrice) <= Math.max(0.0051, closeAt(i) * 0.0004);
+      };
 
       let baseIdx = -1;
       for (let i = 1; i < bars.length - 1; i += 1) {
         if (!winSet.has(bars[i].date)) continue;
-        if (pctAt(i) < limitPct) continue;
+        if (!isLimitClose(i)) continue;
         if (!(bars[i].volume > bars[i - 1].volume)) continue;
         baseIdx = i;
       }
       if (baseIdx < 0) {
-        reasonStats["窗口内无有效涨停"] = (reasonStats["窗口内无有效涨停"] || 0) + 1;
+        bump("窗口内无有效涨停");
         return;
       }
       const nextIdx = baseIdx + 1;
       if (nextIdx >= bars.length) {
-        reasonStats["缺少涨停次日"] = (reasonStats["缺少涨停次日"] || 0) + 1;
+        bump("缺少涨停次日");
         return;
       }
       if (!(bars[nextIdx].volume > bars[baseIdx].volume)) {
-        reasonStats["次日未放量"] = (reasonStats["次日未放量"] || 0) + 1;
-        diagnostics.push({ code: c.code, name: c.name, reason: "次日量能未高于涨停日", pct: sigPct });
+        bump("次日未放量");
+        diagnostics.push({ code: c.code, name: c.name, reason: "次日量能未高于涨停日", pct: pctAt(bars.length - 1) });
         return;
       }
-      if (pctAt(nextIdx) >= limitPct) {
-        reasonStats["次日再涨停"] = (reasonStats["次日再涨停"] || 0) + 1;
-        diagnostics.push({ code: c.code, name: c.name, reason: "次日收盘涨停", pct: sigPct });
+      if (isLimitClose(nextIdx)) {
+        bump("次日再涨停");
+        diagnostics.push({ code: c.code, name: c.name, reason: "次日收盘涨停", pct: pctAt(bars.length - 1) });
         return;
       }
-      if (!(last.close < bars[baseIdx].close)) {
-        reasonStats["未回调"] = (reasonStats["未回调"] || 0) + 1;
-        diagnostics.push({ code: c.code, name: c.name, reason: "未回调", pct: sigPct });
+      if (!(last.close < closeAt(baseIdx))) {
+        bump("未回调");
+        diagnostics.push({ code: c.code, name: c.name, reason: "未回调", pct: pctAt(bars.length - 1) });
         return;
       }
       let minClose = Infinity;
@@ -747,8 +760,8 @@ function strategy1() {
         if (bars[i].close < minClose) minClose = bars[i].close;
       }
       if (!(minClose >= bars[baseIdx].low)) {
-        reasonStats["收盘跌破涨停日低点"] = (reasonStats["收盘跌破涨停日低点"] || 0) + 1;
-        diagnostics.push({ code: c.code, name: c.name, reason: "收盘跌破涨停日低点", pct: sigPct });
+        bump("收盘跌破涨停日低点");
+        diagnostics.push({ code: c.code, name: c.name, reason: "收盘跌破涨停日低点", pct: pctAt(bars.length - 1) });
         return;
       }
 
@@ -767,21 +780,15 @@ function strategy1() {
       if (refVol > 0 && vol <= refVol * 0.5) modes.push(5);
       const volRatio = maxVol > 0 ? (vol / maxVol) * 100 : null;
       if (!modes.length) {
-        reasonStats["缩量不达标"] = (reasonStats["缩量不达标"] || 0) + 1;
-        diagnostics.push({
-          code: c.code,
-          name: c.name,
-          reason: "缩量不达标",
-          pct: sigPct,
-          volRatio
-        });
+        bump("缩量不达标");
+        diagnostics.push({ code: c.code, name: c.name, reason: "缩量不达标", pct: pctAt(bars.length - 1), volRatio });
         return;
       }
       hits.push({
         code: c.code,
         market: c.market,
         name: c.name,
-        pct: sigPct,
+        pct: pctAt(bars.length - 1),
         close: last.close,
         volume: vol,
         volRatio,
@@ -797,16 +804,18 @@ function strategy1() {
     return {
       signalDate,
       windowDates,
-      poolSource,
-      candidates: candidates.length,
-      hits: hits.slice(0, 120),
+      universeSource,
+      universe: universe.length,
+      candidates: universe.length,
+      shard,
+      of,
+      hits: hits.slice(0, 200),
       reasonStats,
       diagnostics: diagnostics.slice(0, 10),
       updatedAt: stats.asOf
     };
   });
 }
-
 
 function avgVol(bars, endExclusive, count) {
   let sum = 0;
@@ -2590,7 +2599,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/market/concepts") data = await handleConcepts();
     else if (p === "/api/market/stats") data = await computeStats().then(stripStats);
     else if (p === "/api/ladder") data = await computeLadder();
-    else if (p === "/api/strategy1") data = await strategy1();
+    else if (p === "/api/strategy1") data = await strategy1(shardParam, ofParam);
     else if (p === "/api/strategy2") data = await strategy2();
     else if (p === "/api/strategy3") data = await strategy3();
     else if (p === "/api/strategy5") data = await strategy5(shardParam, ofParam);

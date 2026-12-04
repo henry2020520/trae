@@ -388,7 +388,12 @@
   /* ---------------- 战法1 ---------------- */
   function loadStrategy1() {
     return guard("strategy", function () {
-      return getJSON(apiPath("/api/strategy1")).then(function (data) {
+      return getSharded("/api/strategy1", 2).then(function (data) {
+        (data.hits || []).sort(function (a, b) {
+          var ma = Math.min.apply(null, a.modes || [9]);
+          var mb = Math.min.apply(null, b.modes || [9]);
+          return ma - mb || (num(a.volRatio) == null ? 999 : num(a.volRatio)) - (num(b.volRatio) == null ? 999 : num(b.volRatio));
+        });
         state.strategy1 = data;
         renderStrategy1();
         touchUpdated();
@@ -422,7 +427,7 @@
     });
 
     $("s1Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
-    $("s1Scope").textContent = "候选 " + data.candidates + " 只 · 涨停池 " + poolLabel(data.poolSource) +
+    $("s1Scope").textContent = "候选 " + data.candidates + " 只 · " + (data.universeSource || "全市场扫描") +
       " · 窗口 " + (data.windowDates || []).join("~");
 
     var body = $("s1Body");
