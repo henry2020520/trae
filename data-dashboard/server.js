@@ -908,24 +908,19 @@ function strategy2() {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
-      if (n < 15) return;
+      if (n < 8) return;
       const last = bars[n - 1];
       if (last.date !== signalDate) {
         bump("停牌/无最新行情");
         return;
       }
-      if (isLimitUpBar(bars, n - 1, c.code)) {
-        bump("最新交易日涨停");
-        return;
-      }
       const sigPct = (last.close / bars[n - 2].close - 1) * 100;
-      const volRatio = avgVol(bars, n - 1, 5) > 0 ? last.volume / avgVol(bars, n - 1, 5) : 0;
-      const isYang = last.close > last.open || isLimitUpBar(bars, n - 1, c.code);
+      const isBoard = (i) => i >= 0 && isLimitUpBar(bars, i, c.code);
 
-      // 以近 8 个交易日里最新的涨停日为锚；连板则取该连板最后一个涨停日，回调从锚日次日起算
+      // 锚日：近 8 个交易日（含最新交易日）里最新的收盘涨停日
       let boardIdx = -1;
-      for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
-        if (isLimitUpBar(bars, i, c.code)) {
+      for (let i = n - 1; i >= Math.max(0, n - 8); i -= 1) {
+        if (isBoard(i)) {
           boardIdx = i;
           break;
         }
@@ -934,68 +929,90 @@ function strategy2() {
         bump("近8日无涨停");
         return;
       }
-      const b = bars[boardIdx];
-      // 回调天数：从锚日次日起算，含信号日（如 11-27 锚定、12-04 信号 = 5 日）
-      const pullbackDays = n - 1 - boardIdx;
-      const pullbackSpan = pullbackDays - 1;
-      if (pullbackSpan < 1) {
-        bump("无回调");
-        return;
+      // 规则4：T-8~T-1 均无收盘涨停、仅 T 当日涨停 → 剔除
+      if (boardIdx === n - 1) {
+        let earlier = false;
+        for (let i = Math.max(0, n - 9); i <= n - 2; i += 1) {
+          if (isBoard(i)) {
+            earlier = true;
+            break;
+          }
+        }
+        if (!earlier) {
+          bump("仅今日涨停");
+          return;
+        }
       }
-      if (pullbackDays > 7) {
-        bump("回调超过7日");
+      // 规则5：最近 2 个交易日不能是 2 连板
+      if (isBoard(n - 1) && isBoard(n - 2)) {
+        bump("最近2日2连板");
         return;
       }
 
-      let brokeLow = false;
-      let maxDayRatio = 0;
-      let sumVol = 0;
-      for (let i = boardIdx + 1; i < n - 1; i += 1) {
-        if (bars[i].close < b.low) brokeLow = true;
-        const ratio = b.volume > 0 ? bars[i].volume / b.volume : 0;
-        if (ratio > maxDayRatio) maxDayRatio = ratio;
-        sumVol += bars[i].volume;
+      const b = bars[boardIdx];
+      const pullbackDays = n - 1 - boardIdx;
+      // 连板起点（首板）
+      let streakStart = boardIdx;
+      while (streakStart > 0 && isBoard(streakStart - 1)) streakStart -= 1;
+      const isFirstBoard = streakStart === boardIdx;
+      // 规则8：锚日是首板 → 锚日量 ≥ 前5日均量1.4倍
+      if (isFirstBoard) {
+        const pre5 = avgVol(bars, boardIdx, 5);
+        if (!(pre5 > 0 && b.volume >= pre5 * 1.4)) {
+          bump("锚日量不足1.4倍");
+          return;
+        }
       }
-      const shrinkRatio = b.volume > 0 ? sumVol / pullbackSpan / b.volume : 1;
+      // 规则7：锚为连板后段时，缩量基准取该连板首板日量，锚日量不设要求
+      const baseVol = isFirstBoard ? b.volume : bars[streakStart].volume;
+      // 规则7/8：缩量统计范围为回调段（首板/锚日次日 ~ T-1，不含突破日 T）
+      const volFrom = isFirstBoard ? boardIdx : streakStart;
+      let sumVol = 0;
+      let volDays = 0;
+      for (let i = volFrom + 1; i < n - 1; i += 1) {
+        sumVol += bars[i].volume;
+        volDays += 1;
+      }
+      const shrinkRatio = volDays > 0 && baseVol > 0 ? sumVol / volDays / baseVol : null;
+
+      // 规则9：锚日后每日收盘 ≥ 锚日最低价
+      let brokeLow = false;
+      for (let i = boardIdx + 1; i < n; i += 1) {
+        if (bars[i].close < b.low) {
+          brokeLow = true;
+          break;
+        }
+      }
       if (brokeLow) {
         bump("回调收盘破锚定日低点");
         diag(c, "回调收盘破锚定日低点", { shrinkRatio });
         return;
       }
-      if (shrinkRatio > 0.75) {
-        bump("回调未缩量至3/4");
-        diag(c, "回调未缩量至3/4", { shrinkRatio });
+      if (shrinkRatio != null && shrinkRatio > 0.75) {
+        bump("未缩量至75%");
+        diag(c, "未缩量至75%", { shrinkRatio });
         return;
       }
-      if (maxDayRatio > 1.05) {
-        bump("回调单日放量");
-        diag(c, "回调单日放量", { shrinkRatio });
-        return;
-      }
+
+      // 规则10：最新交易日收盘 > 锚日以来（锚日~T-1）最高收盘
       let maxCloseSinceBoard = -Infinity;
-      for (let i = boardIdx; i <= n - 2; i += 1) {
+      for (let i = boardIdx; i < n - 1; i += 1) {
         if (bars[i].close > maxCloseSinceBoard) maxCloseSinceBoard = bars[i].close;
       }
       if (!(last.close > maxCloseSinceBoard)) {
-        bump("未突破锚定日以来所有收盘价");
-        diag(c, "未突破锚定日以来所有收盘价", { shrinkRatio });
+        bump("未突破锚日以来最高收盘");
+        diag(c, "未突破锚日以来最高收盘", { shrinkRatio });
         return;
       }
-      if (!(last.low > b.low)) {
-        bump("今日最低未高于锚定日最低");
-        diag(c, "今日最低未高于锚定日最低", { shrinkRatio });
-        return;
-      }
-      if (!isYang) {
-        bump("今日非阳线");
-        return;
-      }
+      // 规则11：最新交易日涨幅 ≥3%
       if (!(sigPct >= 3)) {
         bump("今日涨幅不足3%");
         diag(c, "今日涨幅不足3%", { shrinkRatio, sigPct });
         return;
       }
-      const todayVsBoard = b.volume > 0 ? last.volume / b.volume : 0;
+
+      const volRatio = avgVol(bars, n - 1, 5) > 0 ? last.volume / avgVol(bars, n - 1, 5) : 0;
+      const todayVsBoard = baseVol > 0 ? last.volume / baseVol : 0;
 
       hits.push({
         code: c.code,
@@ -1013,9 +1030,9 @@ function strategy2() {
         boardHigh: b.high,
         signalDate,
         tag:
-          (isLimitUpBar(bars, n - 1, c.code) ? "涨停突破" : "放量突破") +
+          (isBoard(n - 1) ? "涨停突破" : "放量突破") +
           (volRatio >= 1 ? "" : "·突破无量") +
-          (todayVsBoard >= 1 ? "" : "·量弱锚日")
+          (todayVsBoard >= 1 ? "" : "·量弱基准")
       });
     });
 
