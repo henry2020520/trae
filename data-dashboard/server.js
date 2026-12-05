@@ -1058,11 +1058,10 @@ function strategy3() {
       let boardIdx = -1;
       for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
         if (!isLimitUpBar(bars, i, c.code)) continue;
-        const amp = bars[i - 1].close > 0 ? ((bars[i].high - bars[i].low) / bars[i - 1].close) * 100 : 0;
         const pre5 = avgVol(bars, i, 5);
         const volOk = pre5 > 0 && bars[i].volume >= pre5 * 1.4;
         const prevIsLimit = i >= 2 && isLimitUpBar(bars, i - 1, c.code);
-        if (amp >= 1 && volOk && !prevIsLimit) {
+        if (volOk && !prevIsLimit) {
           boardIdx = i;
           break;
         }
@@ -1070,13 +1069,6 @@ function strategy3() {
       if (boardIdx < 0) {
         bump("近8日无合格首板");
         return;
-      }
-      // 回调段内再次涨停：以最新涨停日作为新的起点重算
-      for (let i = n - 1; i > boardIdx; i -= 1) {
-        if (isLimitUpBar(bars, i, c.code)) {
-          boardIdx = i;
-          break;
-        }
       }
       const b = bars[boardIdx];
       const pullbackDays = n - 1 - boardIdx;
@@ -1092,13 +1084,20 @@ function strategy3() {
       let brokeLow = false;
       let maxDayRatio = 0;
       let sumVol = 0;
+      let restart = false;
       for (let i = boardIdx + 1; i < n; i += 1) {
         if (bars[i].close < b.low) brokeLow = true;
+        if (isLimitUpBar(bars, i, c.code)) restart = true;
         const ratio = b.volume > 0 ? bars[i].volume / b.volume : 0;
         if (ratio > maxDayRatio) maxDayRatio = ratio;
         sumVol += bars[i].volume;
       }
       const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
+      if (restart) {
+        bump("回调段内出现涨停");
+        diag(c, "回调段内出现涨停", { shrinkRatio });
+        return;
+      }
       if (brokeLow) {
         bump("回调收盘破首板低点");
         diag(c, "回调收盘破首板低点", { shrinkRatio });
@@ -1107,11 +1106,6 @@ function strategy3() {
       if (shrinkRatio > 0.75) {
         bump("回调未缩量至3/4");
         diag(c, "回调未缩量至3/4", { shrinkRatio });
-        return;
-      }
-      if (maxDayRatio > 1) {
-        bump("回调单日放量");
-        diag(c, "回调单日放量", { shrinkRatio });
         return;
       }
 
