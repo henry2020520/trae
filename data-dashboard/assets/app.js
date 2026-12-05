@@ -639,7 +639,7 @@
 
     var body = $("s5Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="13" class="table-empty">战法5 信号日暂无命中</td></tr>';
+      body.innerHTML = '<tr><td colspan="14" class="table-empty">战法5 信号日暂无命中</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
@@ -656,6 +656,9 @@
           '<td class="num">' + fmtPrice(h.ma5) + "</td>" +
           '<td class="num">' + fmtPrice(h.ma20) + "</td>" +
           "<td>" + esc(h.crossDate || "--") + "</td>" +
+          '<td class="num">' + (num(h.dif) == null ? "--" : (num(h.dif) > 0
+            ? '<span style="color:#d4af37;font-weight:700">● ' + num(h.dif).toFixed(2) + "</span>"
+            : num(h.dif).toFixed(2))) + "</td>" +
           "</tr>";
       }).join("");
     }
