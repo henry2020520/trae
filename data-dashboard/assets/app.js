@@ -635,11 +635,11 @@
     var crossTh = $("s5CrossTh");
     if (crossTh) crossTh.textContent = "金叉日 " + (state.s5Sort.dir === "desc" ? "↓" : "↑");
     $("s5Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
-    $("s5Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST 与北交所）";
+    $("s5Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST、北交所、停牌）";
 
     var body = $("s5Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="11" class="table-empty">战法5 信号日暂无命中</td></tr>';
+      body.innerHTML = '<tr><td colspan="13" class="table-empty">战法5 信号日暂无命中</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
@@ -649,8 +649,10 @@
           '<td class="num">' + fmtPrice(h.close) + "</td>" +
           '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
           '<td class="num up-text">' + num(h.drawdown).toFixed(1) + "%</td>" +
+          '<td class="num up-text">' + (num(h.curDrawdown) == null ? "--" : num(h.curDrawdown).toFixed(1) + "%") + "</td>" +
           '<td class="num">' + fmtPrice(h.yearHigh) + "</td>" +
           '<td class="num">' + fmtPrice(h.yearLow) + "</td>" +
+          "<td>" + esc(h.lowDate || "--") + "</td>" +
           '<td class="num">' + fmtPrice(h.ma5) + "</td>" +
           '<td class="num">' + fmtPrice(h.ma20) + "</td>" +
           "<td>" + esc(h.crossDate || "--") + "</td>" +

@@ -1266,8 +1266,9 @@ function strategy5(shard, of) {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
-      if (n < 60) {
-        bump("上市不足60日");
+      // 用可得区间：不足一年也照算，仅要求足够计算 MA20 与前置 20 日状态
+      if (n < 30) {
+        bump("K线不足30根");
         return;
       }
       const last = bars[n - 1];
@@ -1286,14 +1287,19 @@ function strategy5(shard, of) {
         }
       }
       let lo = Infinity;
+      let loIdx = -1;
       for (let i = hiIdx + 1; i < n; i += 1) {
-        if (bars[i].low < lo) lo = bars[i].low;
+        if (bars[i].low < lo) {
+          lo = bars[i].low;
+          loIdx = i;
+        }
       }
       if (!isFinite(lo)) {
         bump("年内新高无回撤");
         return;
       }
       const drawdown = ((hi - lo) / hi) * 100;
+      const curDrawdown = ((hi - last.close) / hi) * 100;
       const pct = (last.close / bars[n - 2].close - 1) * 100;
       if (!(drawdown > 30)) {
         bump("回撤不足30%");
@@ -1368,8 +1374,10 @@ function strategy5(shard, of) {
         close: last.close,
         pct,
         drawdown,
+        curDrawdown,
         yearHigh: hi,
         yearLow: lo,
+        lowDate: loIdx >= 0 ? bars[loIdx].date : "",
         ma5: ma5[n - 1],
         ma20: ma20[n - 1],
         crossDate: bars[crossIdx].date,
