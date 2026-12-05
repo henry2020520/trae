@@ -918,6 +918,13 @@ function strategy2() {
         bump("近8日无合格首板");
         return;
       }
+      // 回调段内再次涨停：以最新涨停日作为新的起点重算
+      for (let i = n - 2; i > boardIdx; i -= 1) {
+        if (isLimitUpBar(bars, i, c.code)) {
+          boardIdx = i;
+          break;
+        }
+      }
       const b = bars[boardIdx];
       const pullbackDays = n - 1 - boardIdx - 1;
       if (pullbackDays < 1) {
@@ -932,20 +939,13 @@ function strategy2() {
       let brokeLow = false;
       let maxDayRatio = 0;
       let sumVol = 0;
-      let restart = false;
       for (let i = boardIdx + 1; i < n - 1; i += 1) {
         if (bars[i].close < b.low) brokeLow = true;
-        if (isLimitUpBar(bars, i, c.code)) restart = true;
         const ratio = b.volume > 0 ? bars[i].volume / b.volume : 0;
         if (ratio > maxDayRatio) maxDayRatio = ratio;
         sumVol += bars[i].volume;
       }
       const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
-      if (restart) {
-        bump("回调段内出现涨停（二次启动）");
-        diag(c, "回调段内出现涨停（二次启动）", { shrinkRatio });
-        return;
-      }
       if (brokeLow) {
         bump("回调收盘破首板低点");
         diag(c, "回调收盘破首板低点", { shrinkRatio });
@@ -1091,6 +1091,13 @@ function strategy3() {
         bump("近8日无合格首板");
         return;
       }
+      // 回调段内再次涨停：以最新涨停日作为新的起点重算
+      for (let i = n - 1; i > boardIdx; i -= 1) {
+        if (isLimitUpBar(bars, i, c.code)) {
+          boardIdx = i;
+          break;
+        }
+      }
       const b = bars[boardIdx];
       const pullbackDays = n - 1 - boardIdx;
       if (pullbackDays < 1) {
@@ -1105,20 +1112,13 @@ function strategy3() {
       let brokeLow = false;
       let maxDayRatio = 0;
       let sumVol = 0;
-      let restart = false;
       for (let i = boardIdx + 1; i < n; i += 1) {
         if (bars[i].close < b.low) brokeLow = true;
-        if (isLimitUpBar(bars, i, c.code)) restart = true;
         const ratio = b.volume > 0 ? bars[i].volume / b.volume : 0;
         if (ratio > maxDayRatio) maxDayRatio = ratio;
         sumVol += bars[i].volume;
       }
       const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
-      if (restart) {
-        bump("回调段内出现涨停（二次启动）");
-        diag(c, "回调段内出现涨停（二次启动）", { shrinkRatio });
-        return;
-      }
       if (brokeLow) {
         bump("回调收盘破首板低点");
         diag(c, "回调收盘破首板低点", { shrinkRatio });
