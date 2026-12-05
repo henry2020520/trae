@@ -1043,9 +1043,11 @@
   /* ---------------- 交互 ---------------- */
   function bindUI() {
     $("refreshBtn").addEventListener("click", function () {
+      // 强制刷新（等价 Ctrl+F5）：整页重载并用时间戳绕过缓存重新拉取 HTML/JS/CSS
       state.failures = {};
       $("errorBar").hidden = true;
-      refreshAll(true);
+      var url = window.location.pathname + "?hard=" + Date.now() + window.location.hash;
+      window.location.replace(url);
     });
     $("retryBtn").addEventListener("click", function () {
       state.failures = {};
