@@ -834,7 +834,6 @@ function strategy2() {
     const stats = await computeStats();
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
-    const snapshotValid = rows.filter((r) => toNum(r.trade)).length > 100;
 
     const indexK = await klineFromTencent("000001", 1, "101", 35).catch(() =>
       klineFromSina("000001", 1, "101", 35)
@@ -844,25 +843,11 @@ function strategy2() {
     const signalDate = liveDate || dates[dates.length - 1];
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
-    let universeSource = "全市场涨幅≥3%";
+    const pastDates = dates.filter((d) => d < signalDate).slice(-8);
+    const poolLists = await Promise.all(pastDates.map((d) => fetchPoolMerged(d).catch(() => [])));
     const candidates = [];
-    if (snapshotValid) {
-      rows.forEach((r) => {
-        const code = String(r.code || "");
-        const pct = toNum(r.changepercent);
-        const amount = toNum(r.amount);
-        if (pct == null || pct < 3) return;
-        if (isBoardExcluded(code, r.name)) return;
-        if (!amount || amount < 2e7) return;
-        const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
-        candidates.push({ code, name: r.name, market: m == null ? 0 : m });
-      });
-      candidates.sort((a, b) => b.pct - a.pct);
-      candidates.length = Math.min(candidates.length, 500);
-    } else {
-      universeSource = "涨停池（开盘前，东财+同花顺）";
-      const list = await fetchPoolMerged(signalDate).catch(() => []);
-      const seen = new Set();
+    const seen = new Set();
+    poolLists.forEach((list) => {
       list.forEach((x) => {
         const code = String(x.code);
         if (seen.has(code)) return;
@@ -871,7 +856,8 @@ function strategy2() {
         const market = /^6/.test(code) ? 1 : /^(0|3)/.test(code) ? 0 : 2;
         candidates.push({ code, name: x.name, market });
       });
-    }
+    });
+    const universeSource = "近8日涨停池（东财+同花顺）";
 
     const hits = [];
     const diagnostics = [];
@@ -905,11 +891,10 @@ function strategy2() {
       let boardIdx = -1;
       for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
         if (!isLimitUpBar(bars, i, c.code)) continue;
-        const amp = bars[i - 1].close > 0 ? ((bars[i].high - bars[i].low) / bars[i - 1].close) * 100 : 0;
         const pre5 = avgVol(bars, i, 5);
         const volOk = pre5 > 0 && bars[i].volume >= pre5 * 1.4;
         const prevIsLimit = i >= 2 && isLimitUpBar(bars, i - 1, c.code);
-        if (amp >= 1 && volOk && !prevIsLimit) {
+        if (volOk && !prevIsLimit) {
           boardIdx = i;
           break;
         }
@@ -917,13 +902,6 @@ function strategy2() {
       if (boardIdx < 0) {
         bump("近8日无合格首板");
         return;
-      }
-      // 回调段内再次涨停：以最新涨停日作为新的起点重算
-      for (let i = n - 2; i > boardIdx; i -= 1) {
-        if (isLimitUpBar(bars, i, c.code)) {
-          boardIdx = i;
-          break;
-        }
       }
       const b = bars[boardIdx];
       const pullbackDays = n - 1 - boardIdx - 1;
@@ -956,7 +934,7 @@ function strategy2() {
         diag(c, "回调未缩量至3/4", { shrinkRatio });
         return;
       }
-      if (maxDayRatio > 1) {
+      if (maxDayRatio > 1.05) {
         bump("回调单日放量");
         diag(c, "回调单日放量", { shrinkRatio });
         return;
@@ -979,12 +957,12 @@ function strategy2() {
         bump("今日非阳线");
         return;
       }
-      const todayVsBoard = b.volume > 0 ? last.volume / b.volume : 0;
-      if (!(volRatio >= 1)) {
-        bump("突破无量");
-        diag(c, "突破无量", { shrinkRatio, volRatio });
+      if (!(sigPct >= 3)) {
+        bump("今日涨幅不足3%");
+        diag(c, "今日涨幅不足3%", { shrinkRatio, sigPct });
         return;
       }
+      const todayVsBoard = b.volume > 0 ? last.volume / b.volume : 0;
 
       hits.push({
         code: c.code,
@@ -1001,7 +979,10 @@ function strategy2() {
         boardLow: b.low,
         boardHigh: b.high,
         signalDate,
-        tag: (isLimitUpBar(bars, n - 1, c.code) ? "涨停突破" : "放量突破") + (todayVsBoard >= 1 ? "" : "·量弱首板")
+        tag:
+          (isLimitUpBar(bars, n - 1, c.code) ? "涨停突破" : "放量突破") +
+          (volRatio >= 1 ? "" : "·突破无量") +
+          (todayVsBoard >= 1 ? "" : "·量弱首板")
       });
     });
 
