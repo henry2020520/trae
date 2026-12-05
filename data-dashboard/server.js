@@ -884,6 +884,10 @@ function strategy2() {
         bump("停牌/无最新行情");
         return;
       }
+      if (isLimitUpBar(bars, n - 1, c.code)) {
+        bump("最新交易日涨停");
+        return;
+      }
       const sigPct = (last.close / bars[n - 2].close - 1) * 100;
       const volRatio = avgVol(bars, n - 1, 5) > 0 ? last.volume / avgVol(bars, n - 1, 5) : 0;
       const isYang = last.close > last.open || isLimitUpBar(bars, n - 1, c.code);
@@ -1054,20 +1058,21 @@ function strategy3() {
         bump("停牌/无最新行情");
         return;
       }
+      if (isLimitUpBar(bars, n - 1, c.code)) {
+        bump("最新交易日涨停");
+        return;
+      }
 
+      // 回溯取近 8 个交易日里最新的涨停日为锚（连板取该连板最后一个涨停日）
       let boardIdx = -1;
       for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
-        if (!isLimitUpBar(bars, i, c.code)) continue;
-        const pre5 = avgVol(bars, i, 5);
-        const volOk = pre5 > 0 && bars[i].volume >= pre5 * 1.4;
-        const prevIsLimit = i >= 2 && isLimitUpBar(bars, i - 1, c.code);
-        if (volOk && !prevIsLimit) {
+        if (isLimitUpBar(bars, i, c.code)) {
           boardIdx = i;
           break;
         }
       }
       if (boardIdx < 0) {
-        bump("近8日无合格首板");
+        bump("近8日无涨停");
         return;
       }
       const b = bars[boardIdx];
@@ -1084,23 +1089,16 @@ function strategy3() {
       let brokeLow = false;
       let maxDayRatio = 0;
       let sumVol = 0;
-      let restart = false;
       for (let i = boardIdx + 1; i < n; i += 1) {
         if (bars[i].close < b.low) brokeLow = true;
-        if (isLimitUpBar(bars, i, c.code)) restart = true;
         const ratio = b.volume > 0 ? bars[i].volume / b.volume : 0;
         if (ratio > maxDayRatio) maxDayRatio = ratio;
         sumVol += bars[i].volume;
       }
       const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
-      if (restart) {
-        bump("回调段内出现涨停");
-        diag(c, "回调段内出现涨停", { shrinkRatio });
-        return;
-      }
       if (brokeLow) {
-        bump("回调收盘破首板低点");
-        diag(c, "回调收盘破首板低点", { shrinkRatio });
+        bump("回调收盘破锚定日低点");
+        diag(c, "回调收盘破锚定日低点", { shrinkRatio });
         return;
       }
       if (shrinkRatio > 0.75) {
