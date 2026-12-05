@@ -611,6 +611,27 @@ function isBoardExcluded(code, name) {
   return false;
 }
 
+// 统一股票池：先做可前置的剔除（ST/退市、北交所、停牌无价、可选今日涨幅门槛），再进入 K 线重活
+function buildUniverse(rows, opts) {
+  const snapshotValid = rows.filter((r) => toNum(r.trade) > 0).length > 100;
+  const minPct = opts && opts.minPct != null ? opts.minPct : null;
+  const universe = [];
+  rows.forEach((r) => {
+    const code = String(r.code || "");
+    const name = r.name || "";
+    if (!code || !name) return;
+    if (isBoardExcluded(code, name)) return;
+    if (snapshotValid && !(toNum(r.trade) > 0)) return;
+    if (minPct != null) {
+      const pct = toNum(r.changepercent);
+      if (pct != null && pct < minPct) return;
+    }
+    const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
+    universe.push({ code, name, market: m == null ? 0 : m });
+  });
+  return universe;
+}
+
 // 各板块涨跌幅限制：北交所 30%、创业板/科创板 20%、主板 10%
 function boardRatio(code) {
   if (/^(4|8)/.test(code)) return 0.3;
@@ -845,6 +866,11 @@ function strategy2() {
 
     const pastDates = dates.filter((d) => d < signalDate).slice(-8);
     const poolLists = await Promise.all(pastDates.map((d) => fetchPoolMerged(d).catch(() => [])));
+    // 先按今日涨幅 <3% 前置剔除（右段硬门槛），减少后续 K 线请求
+    const snapshotValid = rows.filter((r) => toNum(r.trade) > 0).length > 100;
+    const snapPct = snapshotValid
+      ? new Map(rows.map((r) => [String(r.code), toNum(r.changepercent)]))
+      : null;
     const candidates = [];
     const seen = new Set();
     poolLists.forEach((list) => {
@@ -853,6 +879,10 @@ function strategy2() {
         if (seen.has(code)) return;
         seen.add(code);
         if (isBoardExcluded(code, x.name)) return;
+        if (snapPct) {
+          const pct = snapPct.get(code);
+          if (pct != null && pct < 3) return;
+        }
         const market = /^6/.test(code) ? 1 : /^(0|3)/.test(code) ? 0 : 2;
         candidates.push({ code, name: x.name, market });
       });
@@ -1197,16 +1227,7 @@ function strategy5(shard, of) {
     const signalDate = liveDate || dates[dates.length - 1];
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
-    const universe = [];
-    rows.forEach((r) => {
-      const code = String(r.code || "");
-      const name = r.name || "";
-      if (!code || !name) return;
-      if (/ST/i.test(name)) return;
-      if (/^(8|4|9)/.test(code)) return;
-      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
-      universe.push({ code, name, market: m == null ? 0 : m });
-    });
+    const universe = buildUniverse(rows);
     const scanList = of > 1 ? universe.filter((u, i) => i % of === shard) : universe;
 
     const hits = [];
@@ -1368,16 +1389,7 @@ function strategy4(shard, of) {
     const signalDate = liveDate || dates[dates.length - 1];
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
-    const universe = [];
-    rows.forEach((r) => {
-      const code = String(r.code || "");
-      const name = r.name || "";
-      if (!code || !name) return;
-      if (/ST/i.test(name)) return;
-      if (/^(8|4|9)/.test(code)) return;
-      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
-      universe.push({ code, name, market: m == null ? 0 : m });
-    });
+    const universe = buildUniverse(rows);
 
     const hits = [];
     const diagnostics = [];
@@ -1574,16 +1586,7 @@ function strategy9(shard, of) {
     const signalDate = liveDate || dates[dates.length - 1];
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
-    const universe = [];
-    rows.forEach((r) => {
-      const code = String(r.code || "");
-      const name = r.name || "";
-      if (!code || !name) return;
-      if (/ST|退/i.test(name)) return;
-      if (/^(4|8|9)/.test(code)) return;
-      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
-      universe.push({ code, name, market: m == null ? 0 : m });
-    });
+    const universe = buildUniverse(rows);
 
     const hits = [];
     const drops = [];
@@ -1716,15 +1719,7 @@ function strategy8(shard, of) {
     const signalDate = liveDate || dates[dates.length - 1];
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
-    const universe = [];
-    rows.forEach((r) => {
-      const code = String(r.code || "");
-      const name = r.name || "";
-      if (!code || !name) return;
-      if (/ST|退/i.test(name)) return;
-      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
-      universe.push({ code, name, market: m == null ? 0 : m });
-    });
+    const universe = buildUniverse(rows);
 
     const hits = [];
     const diagnostics = [];
@@ -1954,16 +1949,7 @@ function strategy7(shard, of) {
     const signalDate = liveDate || dates[dates.length - 1];
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
-    const universe = [];
-    rows.forEach((r) => {
-      const code = String(r.code || "");
-      const name = r.name || "";
-      if (!code || !name) return;
-      if (/ST|退/i.test(name)) return;
-      if (/^(4|8|9)/.test(code)) return;
-      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
-      universe.push({ code, name, market: m == null ? 0 : m });
-    });
+    const universe = buildUniverse(rows);
 
     const hits = [];
     const diagnostics = [];
@@ -2142,16 +2128,8 @@ function strategy6(shard, of) {
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
     const windowDates = dates.slice(-20);
 
-    const universe = [];
-    rows.forEach((r) => {
-      const code = String(r.code || "");
-      const name = r.name || "";
-      if (!code || !name) return;
-      if (/ST/i.test(name)) return;
-      if (/^(8|4|9)/.test(code)) return;
-      const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
-      universe.push({ code, name, market: m == null ? 0 : m });
-    });
+    // 先按今日涨幅 >0.5% 前置剔除，减少后续 K 线请求
+    const universe = buildUniverse(rows, { minPct: 0.5 });
 
     const hits = [];
     const diagnostics = [];
