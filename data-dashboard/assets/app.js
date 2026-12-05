@@ -595,7 +595,7 @@
       extra.innerHTML = '<div class="diag-head">最接近的候选（未完全达标）</div>' +
         '<div class="diag-list">' + diag.map(function (d) {
           return '<div class="diag-item"><b>' + esc(d.name) + "</b><span>" + esc(d.code) + "</span>" +
-            "<em>" + esc(d.reason) + "（回调均量/锚定日量 " + num(d.shrinkRatio).toFixed(2) + "）</em></div>";
+            "<em>" + esc(d.reason) + "（回调均量/缩量基准 " + num(d.shrinkRatio).toFixed(2) + "）</em></div>";
         }).join("") + "</div>";
     } else if (!hits.length) {
       extra.hidden = false;

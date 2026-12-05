@@ -1019,7 +1019,11 @@ function strategy3() {
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const pastDates = dates.filter((d) => d < signalDate).slice(-8);
-    const poolLists = await Promise.all(pastDates.map((d) => fetchPoolMerged(d).catch(() => [])));
+    // 股票池：东方财富涨停池（不可用时回退合并池）
+    let poolLists = await Promise.all(pastDates.map((d) => fetchEmPool(d).catch(() => [])));
+    if (!poolLists.some((list) => list.length)) {
+      poolLists = await Promise.all(pastDates.map((d) => fetchPoolMerged(d).catch(() => [])));
+    }
     const candidates = [];
     const seen = new Set();
     poolLists.forEach((list) => {
@@ -1052,21 +1056,32 @@ function strategy3() {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
-      if (n < 15) return;
+      if (n < 20) return;
       const last = bars[n - 1];
       if (last.date !== signalDate) {
         bump("停牌/无最新行情");
         return;
       }
-      if (isLimitUpBar(bars, n - 1, c.code)) {
+      // 收盘涨停：收盘价=涨停价（相对容差 max(0.12%, 半分钱)），且收盘价=当日最高价（一字板亦可，不设振幅条件）
+      const isBoardBar = (i) => {
+        if (i < 1) return false;
+        const prevClose = bars[i - 1].close;
+        const close = bars[i].close;
+        if (!(prevClose > 0) || !(close > 0)) return false;
+        const limit = Math.round(prevClose * (1 + boardRatio(c.code)) * 100) / 100;
+        const tol = Math.max(close * 0.0012, 0.005);
+        return Math.abs(close - limit) <= tol && Math.abs(close - bars[i].high) <= tol;
+      };
+      // T（最新交易日）涨停则整只剔除：当日仍涨停 ≠ 未进回调
+      if (isBoardBar(n - 1)) {
         bump("最新交易日涨停");
         return;
       }
 
-      // 回溯取近 8 个交易日里最新的涨停日为锚（连板取该连板最后一个涨停日）
+      // 回溯取近 8 个交易日里最新的收盘涨停日为锚；连板不回测，取该连板最后一板
       let boardIdx = -1;
       for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
-        if (isLimitUpBar(bars, i, c.code)) {
+        if (isBoardBar(i)) {
           boardIdx = i;
           break;
         }
@@ -1076,6 +1091,18 @@ function strategy3() {
         return;
       }
       const b = bars[boardIdx];
+      // 连板起点（首板）：锚为连板后段时，缩量基准取该连板首板日量，锚日量不设要求
+      let streakStart = boardIdx;
+      while (streakStart > 1 && isBoardBar(streakStart - 1)) streakStart -= 1;
+      const isContinuation = streakStart < boardIdx;
+      if (!isContinuation) {
+        const pre5 = avgVol(bars, boardIdx, 5);
+        if (!(pre5 > 0 && b.volume >= pre5 * 1.4)) {
+          bump("锚日量不足1.4倍");
+          return;
+        }
+      }
+      const baseVol = isContinuation ? bars[streakStart].volume : b.volume;
       const pullbackDays = n - 1 - boardIdx;
       if (pullbackDays < 1) {
         bump("无回调");
@@ -1091,11 +1118,11 @@ function strategy3() {
       let sumVol = 0;
       for (let i = boardIdx + 1; i < n; i += 1) {
         if (bars[i].close < b.low) brokeLow = true;
-        const ratio = b.volume > 0 ? bars[i].volume / b.volume : 0;
+        const ratio = baseVol > 0 ? bars[i].volume / baseVol : 0;
         if (ratio > maxDayRatio) maxDayRatio = ratio;
         sumVol += bars[i].volume;
       }
-      const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
+      const shrinkRatio = baseVol > 0 ? sumVol / pullbackDays / baseVol : 1;
       if (brokeLow) {
         bump("回调收盘破锚定日低点");
         diag(c, "回调收盘破锚定日低点", { shrinkRatio });
