@@ -901,8 +901,10 @@ function strategy2() {
         return;
       }
       const b = bars[boardIdx];
-      const pullbackDays = n - 1 - boardIdx - 1;
-      if (pullbackDays < 1) {
+      // 回调天数：从锚日次日起算，含信号日（如 11-27 锚定、12-04 信号 = 5 日）
+      const pullbackDays = n - 1 - boardIdx;
+      const pullbackSpan = pullbackDays - 1;
+      if (pullbackSpan < 1) {
         bump("无回调");
         return;
       }
@@ -920,7 +922,7 @@ function strategy2() {
         if (ratio > maxDayRatio) maxDayRatio = ratio;
         sumVol += bars[i].volume;
       }
-      const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
+      const shrinkRatio = b.volume > 0 ? sumVol / pullbackSpan / b.volume : 1;
       if (brokeLow) {
         bump("回调收盘破锚定日低点");
         diag(c, "回调收盘破锚定日低点", { shrinkRatio });
