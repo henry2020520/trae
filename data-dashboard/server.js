@@ -1420,13 +1420,15 @@ function strategy4(shard, of) {
     await mapLimit(universe, 14, async (c) => {
       let bars;
       try {
-        const data = await klineQfq(c.code, c.market, "101", 140);
+        // 60 日上市校验 + 40 日区间 + MA30，72 根足够，减少单只传输与解析量
+        const data = await klineQfq(c.code, c.market, "101", 72);
         bars = parseBars(data.klines);
       } catch (err) {
         return;
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
+      // ① 先剔除：上市不足 60 日（ST/北交所/停牌已在建池时前置剔除）
       if (n < 60) {
         bump("上市不足60日");
         return;
@@ -1436,10 +1438,23 @@ function strategy4(shard, of) {
         bump("停牌/无最新行情");
         return;
       }
-      const ma30 = [];
       const closes30 = bars.map((b) => b.close);
+      const ma30 = [];
       for (let i = 0; i < n; i += 1) ma30.push(smaAt(closes30, 30, i));
+      const pct = (last.close / bars[n - 2].close - 1) * 100;
 
+      // ② 当日形态：最低跌破 30 日线、收盘站回
+      if (!(ma30[n - 1] != null)) {
+        bump("30日线数据不足");
+        return;
+      }
+      if (!(last.low < ma30[n - 1] && last.close > ma30[n - 1])) {
+        bump("今日未跌破收回30日线");
+        diag(c, "今日未企稳30日线", { pct });
+        return;
+      }
+
+      // ③ 连板：区间最大连板 ≥2
       const start40 = Math.max(1, n - 41);
       let maxRun = 0;
       let run = 0;
@@ -1447,12 +1462,12 @@ function strategy4(shard, of) {
         run = isLimitUpBar(bars, i, c.code) ? run + 1 : 0;
         if (run > maxRun) maxRun = run;
       }
-      const pct = (last.close / bars[n - 2].close - 1) * 100;
       if (maxRun < 2) {
         bump("40日内连板不足2天");
         return;
       }
 
+      // ④ 涨幅：区间最高价较区间起点收盘 ≥70%
       let hi = -Infinity;
       let hiIdx = -1;
       for (let i = start40; i < n; i += 1) {
@@ -1473,15 +1488,7 @@ function strategy4(shard, of) {
         return;
       }
 
-      if (!(ma30[n - 1] != null)) {
-        bump("30日线数据不足");
-        return;
-      }
-      if (!(last.low < ma30[n - 1] && last.close > ma30[n - 1])) {
-        bump("今日未跌破收回30日线");
-        diag(c, "今日未企稳30日线", { rise, pullback, pct });
-        return;
-      }
+      // ⑤ 守线：前 6 日仅允许 T-1 破线
       if (!(bars[n - 2].low < ma30[n - 2])) {
         bump("上一交易日未跌破30日线");
         diag(c, "上一交易日未跌破30日线", { rise, pullback, pct });
