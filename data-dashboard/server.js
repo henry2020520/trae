@@ -994,14 +994,14 @@ function strategy2() {
         return;
       }
 
-      // 规则10：最新交易日收盘 > 锚日以来（锚日~T-1）最高收盘
-      let maxCloseSinceBoard = -Infinity;
+      // 规则10：最新交易日收盘 > 锚日以来（锚日~T-1）最高价
+      let maxHighSinceBoard = -Infinity;
       for (let i = boardIdx; i < n - 1; i += 1) {
-        if (bars[i].close > maxCloseSinceBoard) maxCloseSinceBoard = bars[i].close;
+        if (bars[i].high > maxHighSinceBoard) maxHighSinceBoard = bars[i].high;
       }
-      if (!(last.close > maxCloseSinceBoard)) {
-        bump("未突破锚日以来最高收盘");
-        diag(c, "未突破锚日以来最高收盘", { shrinkRatio });
+      if (!(last.close > maxHighSinceBoard)) {
+        bump("未突破锚日以来最高价");
+        diag(c, "未突破锚日以来最高价", { shrinkRatio });
         return;
       }
       // 规则11：最新交易日涨幅 ≥3%
