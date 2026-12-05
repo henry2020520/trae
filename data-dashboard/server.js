@@ -1438,23 +1438,7 @@ function strategy4(shard, of) {
         bump("停牌/无最新行情");
         return;
       }
-      const closes30 = bars.map((b) => b.close);
-      const ma30 = [];
-      for (let i = 0; i < n; i += 1) ma30.push(smaAt(closes30, 30, i));
-      const pct = (last.close / bars[n - 2].close - 1) * 100;
-
-      // ② 当日形态：最低跌破 30 日线、收盘站回
-      if (!(ma30[n - 1] != null)) {
-        bump("30日线数据不足");
-        return;
-      }
-      if (!(last.low < ma30[n - 1] && last.close > ma30[n - 1])) {
-        bump("今日未跌破收回30日线");
-        diag(c, "今日未企稳30日线", { pct });
-        return;
-      }
-
-      // ③ 连板：区间最大连板 ≥2
+      // ① 连板：近 40 个交易日（T-40~T）最大连续收盘涨停 ≥2 天
       const start40 = Math.max(1, n - 41);
       let maxRun = 0;
       let run = 0;
@@ -1467,33 +1451,57 @@ function strategy4(shard, of) {
         return;
       }
 
-      // ④ 涨幅：区间最高价较区间起点收盘 ≥70%
+      // ② 拉升涨幅：9-28 收盘 → 区间最高价 ≥70%
+      const baseTarget = "2026-09-28";
+      let baseIdx = -1;
+      for (let i = n - 1; i >= 0; i -= 1) {
+        if (bars[i].date <= baseTarget) {
+          baseIdx = i;
+          break;
+        }
+      }
+      if (baseIdx < 0) {
+        bump("缺少9-28基准");
+        return;
+      }
       let hi = -Infinity;
       let hiIdx = -1;
-      for (let i = start40; i < n; i += 1) {
+      for (let i = baseIdx; i < n; i += 1) {
         if (bars[i].high > hi) {
           hi = bars[i].high;
           hiIdx = i;
         }
       }
+      const baseClose = bars[baseIdx].close;
+      const rise = ((hi - baseClose) / baseClose) * 100;
+      const pullback = ((hi - last.close) / hi) * 100;
+      const pct = (last.close / bars[n - 2].close - 1) * 100;
+      if (!(rise >= 70)) {
+        bump("9-28以来拉升不足70%");
+        return;
+      }
+
+      // ③ 高点后回调：最高价日必须早于今日
       if (hiIdx < 0 || hiIdx >= n - 1) {
         bump("最高价未早于今日");
         return;
       }
-      const baseClose = bars[start40].close;
-      const rise = ((hi - baseClose) / baseClose) * 100;
-      const pullback = ((hi - last.close) / hi) * 100;
-      if (!(rise >= 70)) {
-        bump("区间拉升不足70%");
+
+      // ④ 今日企稳：最低 < 今日 MA30，收盘 > 今日 MA30
+      const closes30 = bars.map((b) => b.close);
+      const ma30 = [];
+      for (let i = 0; i < n; i += 1) ma30.push(smaAt(closes30, 30, i));
+      if (!(ma30[n - 1] != null)) {
+        bump("30日线数据不足");
+        return;
+      }
+      if (!(last.low < ma30[n - 1] && last.close > ma30[n - 1])) {
+        bump("今日未跌破收回30日线");
+        diag(c, "今日未企稳30日线", { rise, pullback, pct });
         return;
       }
 
-      // ⑤ 守线：前 6 日仅允许 T-1 破线
-      if (!(bars[n - 2].low < ma30[n - 2])) {
-        bump("上一交易日未跌破30日线");
-        diag(c, "上一交易日未跌破30日线", { rise, pullback, pct });
-        return;
-      }
+      // ⑤ 守线：T-6~T-1 仅允许 T-1 破线，其余 5 日最低 ≥ 当日 MA30
       let hold = true;
       for (let i = n - 7; i <= n - 3; i += 1) {
         if (!(bars[i].low >= ma30[i])) hold = false;
