@@ -888,19 +888,16 @@ function strategy2() {
       const volRatio = avgVol(bars, n - 1, 5) > 0 ? last.volume / avgVol(bars, n - 1, 5) : 0;
       const isYang = last.close > last.open || isLimitUpBar(bars, n - 1, c.code);
 
+      // 以近 8 个交易日里最新的涨停日为锚；连板则取该连板最后一个涨停日，回调从锚日次日起算
       let boardIdx = -1;
       for (let i = n - 2; i >= Math.max(1, n - 9); i -= 1) {
-        if (!isLimitUpBar(bars, i, c.code)) continue;
-        const pre5 = avgVol(bars, i, 5);
-        const volOk = pre5 > 0 && bars[i].volume >= pre5 * 1.4;
-        const prevIsLimit = i >= 2 && isLimitUpBar(bars, i - 1, c.code);
-        if (volOk && !prevIsLimit) {
+        if (isLimitUpBar(bars, i, c.code)) {
           boardIdx = i;
           break;
         }
       }
       if (boardIdx < 0) {
-        bump("近8日无合格首板");
+        bump("近8日无涨停");
         return;
       }
       const b = bars[boardIdx];
@@ -925,8 +922,8 @@ function strategy2() {
       }
       const shrinkRatio = b.volume > 0 ? sumVol / pullbackDays / b.volume : 1;
       if (brokeLow) {
-        bump("回调收盘破首板低点");
-        diag(c, "回调收盘破首板低点", { shrinkRatio });
+        bump("回调收盘破锚定日低点");
+        diag(c, "回调收盘破锚定日低点", { shrinkRatio });
         return;
       }
       if (shrinkRatio > 0.75) {
@@ -944,13 +941,13 @@ function strategy2() {
         if (bars[i].close > maxCloseSinceBoard) maxCloseSinceBoard = bars[i].close;
       }
       if (!(last.close > maxCloseSinceBoard)) {
-        bump("未突破首板以来所有收盘价");
-        diag(c, "未突破首板以来所有收盘价", { shrinkRatio });
+        bump("未突破锚定日以来所有收盘价");
+        diag(c, "未突破锚定日以来所有收盘价", { shrinkRatio });
         return;
       }
       if (!(last.low > b.low)) {
-        bump("今日最低未高于首板最低");
-        diag(c, "今日最低未高于首板最低", { shrinkRatio });
+        bump("今日最低未高于锚定日最低");
+        diag(c, "今日最低未高于锚定日最低", { shrinkRatio });
         return;
       }
       if (!isYang) {
@@ -982,7 +979,7 @@ function strategy2() {
         tag:
           (isLimitUpBar(bars, n - 1, c.code) ? "涨停突破" : "放量突破") +
           (volRatio >= 1 ? "" : "·突破无量") +
-          (todayVsBoard >= 1 ? "" : "·量弱首板")
+          (todayVsBoard >= 1 ? "" : "·量弱锚日")
       });
     });
 

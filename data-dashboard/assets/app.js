@@ -531,7 +531,7 @@
           return '<div class="diag-item"><b>' + esc(d.name) + "</b><span>" + esc(d.code) + "</span>" +
             '<span class="' + chgClass(d.pct) + '">' + fmtPct(d.pct) + "</span>" +
             '<em>' + esc(d.reason) +
-            (num(d.shrinkRatio) == null ? "" : "（回调均量/首板 " + (num(d.shrinkRatio) * 100).toFixed(0) + "%）") +
+            (num(d.shrinkRatio) == null ? "" : "（回调均量/锚定日量 " + (num(d.shrinkRatio) * 100).toFixed(0) + "%）") +
             "</em></div>";
         }).join("") + "</div>";
     } else if (!hits.length) {
