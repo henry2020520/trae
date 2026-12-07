@@ -922,8 +922,8 @@
     });
     var counts = data.ruleCounts || {};
     $("s8Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + all.length + " 只（双规则 " +
-      (counts.both || 0) + " / 规则1 " + (counts.r1 || 0) + " / 规则2 " + (counts.r2 || 0) + "）";
-    $("s8Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST/北交所/停牌）· MA 金叉近 5 日";
+      (counts.both || 0) + " / 倒锤 " + (counts.r1 || 0) + " / 背离 " + (counts.r2 || 0) + "）";
+    $("s8Scope").textContent = "全市场 " + data.universe + " 只（A股+北交所，剔除 ST/停牌）· 5/20 金叉近 5 日";
 
     var body = $("s8Body");
     if (!hits.length) {
@@ -968,7 +968,7 @@
     var hits = data.hits || [];
     var counts = data.ruleCounts || {};
     $("s9Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length +
-      " 只（规则1 " + (counts.r1 || 0) + " / 规则2 " + (counts.r2 || 0) + "）";
+      " 只（倒锤 " + (counts.r1 || 0) + " / 背离 " + (counts.r2 || 0) + "）";
     $("s9Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST/北交所/停牌）· 倒垂线两份规则";
 
     var body = $("s9Body");
@@ -982,7 +982,7 @@
           '<td class="stock-name">' + esc(h.name) + "</td>" +
           '<td class="num">' + fmtPrice(h.close) + "</td>" +
           '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
-          '<td><span class="rule-tag' + (h.rule === "规则1" ? " both" : "") + '">' + esc(h.rule) + "</span></td>" +
+          '<td><span class="rule-tag' + (h.rule === "倒锤" ? " both" : "") + '">' + esc(h.rule) + "</span></td>" +
           "<td>" + esc(h.hammerDate) + "</td>" +
           '<td class="num down-text">' + num(h.hammerPct).toFixed(2) + "%</td>" +
           "<td>" + esc(h.confirmDate) + "</td>" +

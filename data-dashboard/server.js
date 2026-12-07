@@ -636,12 +636,13 @@ function excludeCandidates(list, rows) {
 function buildUniverse(rows, opts) {
   const snapshotValid = rows.filter((r) => toNum(r.trade) > 0).length > 100;
   const minPct = opts && opts.minPct != null ? opts.minPct : null;
+  const includeBj = !!(opts && opts.includeBj);
   const universe = [];
   rows.forEach((r) => {
     const code = String(r.code || "");
     const name = r.name || "";
     if (!code || !name) return;
-    if (isBoardExcluded(code, name)) return;
+    if (includeBj ? /ST|退/i.test(name) : isBoardExcluded(code, name)) return;
     if (snapshotValid && !(toNum(r.trade) > 0)) return;
     if (minPct != null) {
       const pct = toNum(r.changepercent);
@@ -1752,7 +1753,8 @@ function strategy8(shard, of) {
     const signalDate = liveDate || dates[dates.length - 1];
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
-    const universe = buildUniverse(rows);
+    // A 股 + 北交所全市场；仅剔除 ST/*ST/退市与停牌，不再剔除北交所
+    const universe = buildUniverse(rows, { includeBj: true });
 
     const hits = [];
     const diagnostics = [];
@@ -1774,13 +1776,13 @@ function strategy8(shard, of) {
       const n = bars.length;
       if (!n) return;
       const last = bars[n - 1];
-      // 剔除优先：停牌/无当日行情先排除，再判断 K 线长度与形态
+      // 剔除优先：停牌/无当日行情先排除，再判断历史长度与形态
       if (last.date !== signalDate) {
         bump("停牌/无最新K线");
         return;
       }
-      if (n < 80) {
-        bump("历史不足80根");
+      if (n < 70) {
+        bump("历史不足70根");
         return;
       }
       const closes = bars.map((b) => b.close);
@@ -1803,149 +1805,134 @@ function strategy8(shard, of) {
           maCross.push(i);
         }
       }
+      // 5/20 金叉在近 5 日内
       const lastMa = maCross.length ? maCross[maCross.length - 1] : -1;
-      if (lastMa < 0 || n - 1 - lastMa > 4) {
+      if (lastMa < 0 || n - 1 - lastMa > 5) {
         bump("5/20金叉不在近5日");
         return;
-      }
-      for (let j = Math.max(1, lastMa - 20); j < lastMa; j += 1) {
-        if (ma5[j] != null && ma20[j] != null && ma5[j] > ma20[j]) {
-          bump("MA非首金");
-          diag(c, "MA 金叉非首金");
-          return;
-        }
       }
       if (!(ma5[n - 1] > ma20[n - 1] && dif[n - 1] > dea[n - 1])) {
         bump("非多头(DIF/MA)");
         return;
       }
-      const firstMacd = (idx) => {
-        for (let j = Math.max(1, idx - 16); j < idx; j += 1) {
-          if (dif[j] > dea[j]) return false;
-        }
-        return true;
-      };
-
-      // ---- 规则2：背离先行 ----
-      let rule2 = null;
-      let lowIdx = -1;
-      for (let i = n - 1; i >= Math.max(60, n - 45); i -= 1) {
-        let isMin = true;
-        for (let j = i - 44; j <= i; j += 1) {
-          if (j >= 0 && lows[j] < lows[i]) {
-            isMin = false;
-            break;
-          }
-        }
-        if (!isMin) continue;
-        let lower = true;
-        for (let j = i - 60; j < i; j += 1) {
-          if (lows[j] <= lows[i]) {
-            lower = false;
-            break;
-          }
-        }
-        if (lower) {
-          lowIdx = i;
-          break;
-        }
+      // MACD 金叉须在 5/20 金叉之前（含同日）
+      let lastMc = -1;
+      macdCross.forEach((i) => {
+        if (i <= lastMa) lastMc = i;
+      });
+      if (lastMc < 0) {
+        bump("MACD金叉未出现");
+        return;
       }
-      if (lowIdx >= 0) {
-        let diverged = false;        for (let j = lowIdx - 25; j <= lowIdx - 4; j += 1) {
-          if (j < 1 || rsi[j] == null) continue;
+      // 金叉顺序：MACD 金叉 ≥ 新低日；5/20 金叉 ≥ MACD 金叉（已由 lastMc ≤ lastMa 保证）
+      const gatesOk = (lowIdx) => lastMc >= lowIdx;
+
+      // ---- 路径A：纯 RSI 背离（新低日成立 + 次日确认，不要求倒锤）----
+      let div = null;
+      let divReject = "";
+      for (let i = n - 2; i >= Math.max(1, n - 45); i -= 1) {
+        if (!(bars[i + 1].close > bars[i].high)) continue; // 次日确认：收盘收复新低日最高价
+        if (!(vols[i] >= vols[i - 1] * 1.45)) {
+          if (!divReject) divReject = "新低日未放量1.45倍";
+          continue;
+        }
+        // 新低成立：低于此前 45 根内所有最低价
+        let isNewLow = true;
+        for (let j = Math.max(1, i - 45); j < i; j += 1) {
+          if (lows[j] <= lows[i]) {
+            isNewLow = false;
+            break;
+          }
+        }
+        if (!isNewLow) continue;
+        // 前低：i-25 ~ i-4 内局部低点，价格更低但 RSI5 更高，且两低点 RSI5 均 < 50
+        let prior = -1;
+        for (let j = Math.max(1, i - 25); j <= i - 4; j += 1) {
+          if (rsi[j] == null || rsi[j - 1] == null || rsi[j + 1] == null) continue;
           const isLocal = rsi[j] <= rsi[j - 1] && rsi[j] <= rsi[j + 1];
           if (!isLocal) continue;
-          if (lows[lowIdx] < lows[j] && rsi[lowIdx] > rsi[j] && rsi[lowIdx] < 50 && rsi[j] < 50) {
-            diverged = true;
-            break;
+          if (lows[i] < lows[j] && rsi[i] > rsi[j] && rsi[i] < 50 && rsi[j] < 50) {
+            if (prior < 0 || lows[j] < lows[prior]) prior = j;
           }
         }
-        let dDown = true;
-        for (let j = Math.max(1, lowIdx - 10); j < lowIdx; j += 1) {
-          if (dif[j] >= dea[j]) {
-            dDown = false;
-            break;
-          }
+        if (prior < 0) {
+          if (!divReject) divReject = "无RSI底背离";
+          continue;
         }
-        const volSurge = vols[lowIdx] >= vols[lowIdx - 1] * 1.45;
-        if (!diverged) bump("规则2:无底背离");
-        else if (!dDown) bump("规则2:新低前10日DIF未全程<DEA");
-        else if (!volSurge) bump("规则2:新低日未放量1.45倍");
-        if (diverged && dDown && volSurge) {
-          let mc = -1;
-          macdCross.forEach((i) => {
-            if (i >= lowIdx && i <= lowIdx + 30) mc = i;
-          });
-          if (mc > 0 && firstMacd(mc) && lastMa >= mc && lastMa - lowIdx <= 40) {
-            rule2 = {
-              lowDate: bars[lowIdx].date,
-              low: lows[lowIdx],
-              rsi: rsi[lowIdx],
-              volRatio: vols[lowIdx] / vols[lowIdx - 1],
-              macdCrossDate: bars[mc].date,
-              fromLow: lowIdx
-            };
-          }
+        if (!gatesOk(i)) {
+          divReject = "MACD金叉早于新低日";
+          continue;
         }
+        div = {
+          lowIdx: i,
+          rsi: rsi[i],
+          volRatio: vols[i] / vols[i - 1]
+        };
+        break;
       }
-      if (lowIdx < 0) bump("规则2:45日内无新低");
+      if (!div && divReject) bump("背离:" + divReject);
 
-      // ---- 规则1：倒锤三段式 ----
-      let rule1 = null;
-      for (let k = n - 3; k >= Math.max(1, n - 20); k -= 1) {
+      // ---- 路径B：倒锤（近 20 日内任一天，RSI5<15、量≥前日1.45倍、次日新低）----
+      let hammer = null;
+      let hamReject = "";
+      for (let k = n - 2; k >= Math.max(1, n - 20); k -= 1) {
         const b = bars[k];
         const body = Math.abs(b.close - b.open);
         const range = b.high - b.low;
         const upper = b.high - Math.max(b.open, b.close);
         if (range <= 0) continue;
-        if (!(rsi[k] != null && rsi[k] < 15)) continue;
-        if (!(upper >= 2 * body && upper >= 0.5 * range && body <= 0.4 * range)) continue;
-        if (!(b.high < bars[k - 1].low)) continue;
-        if (!(vols[k] >= vols[k - 1] * 1.45)) continue;
-        if (!(lows[k + 1] < lows[k])) continue;
-        let clean = true;
-        for (let j = Math.max(1, k + 1 - 30); j <= k; j += 1) {
-          if (macdCross.indexOf(j) >= 0) {
-            clean = false;
-            break;
-          }
+        if (!(rsi[k] != null && rsi[k] < 15)) {
+          if (!hamReject) hamReject = "RSI5未低于15";
+          continue;
         }
-        if (!clean) continue;
-        let mc = -1;
-        macdCross.forEach((i) => {
-          if (i >= k + 2 && i <= k + 31) mc = i;
-        });
-        if (!(mc > 0 && firstMacd(mc))) continue;
-        if (!(lastMa >= mc && lastMa - (k + 1) <= 40)) continue;
-        rule1 = {
-          hammerDate: b.date,
-          lowDate: bars[k + 1].date,
-          low: lows[k + 1],
+        if (!(upper >= 2 * body && upper >= 0.5 * range && body <= 0.4 * range)) {
+          if (!hamReject) hamReject = "上影/实体不达标";
+          continue;
+        }
+        if (!(b.high < bars[k - 1].low)) continue;
+        if (!(vols[k] >= vols[k - 1] * 1.45)) {
+          if (!hamReject) hamReject = "倒锤日未放量1.45倍";
+          continue;
+        }
+        const lowIdx = k + 1;
+        if (lowIdx < Math.max(1, n - 45)) continue;
+        if (!(lows[lowIdx] < lows[k])) {
+          if (!hamReject) hamReject = "次日未再新低";
+          continue;
+        }
+        if (!gatesOk(lowIdx)) {
+          hamReject = "MACD金叉早于新低日";
+          continue;
+        }
+        hammer = {
+          lowIdx,
+          hammerIdx: k,
           rsi: rsi[k],
-          volRatio: vols[k] / vols[k - 1],
-          macdCrossDate: bars[mc].date,
-          fromLow: k + 1
+          volRatio: vols[k] / vols[k - 1]
         };
         break;
       }
+      if (!hammer && hamReject) bump("倒锤:" + hamReject);
 
-      if (!rule1) bump("规则1:无合格倒锤");
-      if (!rule1 && !rule2) return;
-      const base = rule1 || rule2;
+      if (!div && !hammer) {
+        if (!divReject && !hamReject) bump("45日内无新低且20日内无倒锤");
+        return;
+      }
+      const base = hammer || div;
       hits.push({
         code: c.code,
         name: c.name,
         close: last.close,
         pct: (last.close / bars[n - 2].close - 1) * 100,
-        rule: rule1 && rule2 ? "双规则" : rule1 ? "规则1" : "规则2",
-        lowDate: base.lowDate,
-        low: base.low,
-        hammerDate: rule1 ? rule1.hammerDate : null,
-        rsi: rule1 ? rule1.rsi : rule2.rsi,
+        rule: hammer && div ? "双规则" : hammer ? "倒锤" : "背离",
+        lowDate: bars[base.lowIdx].date,
+        low: lows[base.lowIdx],
+        hammerDate: hammer ? bars[hammer.hammerIdx].date : null,
+        rsi: base.rsi,
         volRatio: base.volRatio,
-        macdCrossDate: base.macdCrossDate,
+        macdCrossDate: bars[lastMc].date,
         maCrossDate: bars[lastMa].date,
-        span: lastMa - base.fromLow,
+        span: lastMa - base.lowIdx,
         daysSinceMa: n - 1 - lastMa,
         signalDate
       });
@@ -1953,7 +1940,7 @@ function strategy8(shard, of) {
 
     hits.sort((a, b) => {
       if (a.daysSinceMa !== b.daysSinceMa) return a.daysSinceMa - b.daysSinceMa;
-      const rank = { 双规则: 0, 规则2: 1, 规则1: 2 };
+      const rank = { 双规则: 0, 背离: 1, 倒锤: 2 };
       return rank[a.rule] - rank[b.rule];
     });
 
@@ -1965,8 +1952,8 @@ function strategy8(shard, of) {
       diagnostics: diagnostics.slice(0, 10),
       ruleCounts: {
         both: hits.filter((h) => h.rule === "双规则").length,
-        r1: hits.filter((h) => h.rule === "规则1").length,
-        r2: hits.filter((h) => h.rule === "规则2").length
+        r1: hits.filter((h) => h.rule === "倒锤").length,
+        r2: hits.filter((h) => h.rule === "背离").length
       }
     };
   });
