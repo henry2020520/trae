@@ -2168,7 +2168,8 @@ function strategy6(shard, of) {
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
     const windowDates = dates.slice(-20);
 
-    // 先按今日涨幅 >0.5% 前置剔除，减少后续 K 线请求
+    // 先按今日涨幅 >0.5% 前置剔除，减少后续 K 线请求；marketCount 为全市场基数
+    const marketCount = buildUniverse(rows).length;
     const universe = buildUniverse(rows, { minPct: 0.5 });
 
     const hits = [];
@@ -2255,6 +2256,8 @@ function strategy6(shard, of) {
       signalDate,
       windowStart: windowDates[0],
       universe: universe.length,
+      marketCount,
+      candidateCount: hits.length + (reasonStats["近3日出现涨停"] || 0),
       hits: hits.slice(0, 200),
       reasonStats,
       diagnostics: diagnostics.slice(0, 10),

@@ -757,7 +757,7 @@
     if (!data) return;
     var hits = data.hits || [];
     $("s6Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
-    $("s6Scope").textContent = "窗口 " + (data.windowStart || "--") + " 起 20 日 · 全市场 " + data.universe + " 只";
+    $("s6Scope").textContent = "窗口 " + (data.windowStart || "--") + " 起 20 日 · 全市场 " + (data.marketCount || data.universe) + " 只 · 涨幅>0.5% " + data.universe + " 只 · 候选 " + (data.candidateCount == null ? hits.length : data.candidateCount) + " 只";
 
     var body = $("s6Body");
     if (!hits.length) {
