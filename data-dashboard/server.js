@@ -860,8 +860,11 @@ function avgVol(bars, endExclusive, count) {
   return cnt ? sum / cnt : 0;
 }
 
-function strategy2() {
-  return cached("strategy2", 180000, async () => {
+function strategy2(shard, of) {
+  shard = shard || 0;
+  of = of || 1;
+  const shardKey = of > 1 ? "strategy2-" + shard + "of" + of : "strategy2";
+  return cached(shardKey, 180000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
@@ -874,21 +877,10 @@ function strategy2() {
     const signalDate = liveDate || dates[dates.length - 1];
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
-    const pastDates = dates.filter((d) => d < signalDate).slice(-8);
-    const poolLists = await Promise.all(pastDates.map((d) => fetchPoolMerged(d).catch(() => [])));
-    // 先按今日涨幅 <3% 前置剔除（右段硬门槛），减少后续 K 线请求
-    const snapshotValid = rows.filter((r) => toNum(r.trade) > 0).length > 100;
-    const snapPct = snapshotValid
-      ? new Map(rows.map((r) => [String(r.code), toNum(r.changepercent)]))
-      : null;
-    // 先做统一前置剔除（ST/退市、北交所、停牌），再按今日涨幅 <3% 硬门槛缩小范围
-    const rawPool = [];
-    poolLists.forEach((list) => list.forEach((x) => rawPool.push({ code: String(x.code), name: x.name })));
-    const candidates = excludeCandidates(rawPool, rows).filter((c) => {
-      const pct = snapPct ? snapPct.get(c.code) : null;
-      return pct == null || pct >= 3;
-    });
-    const universeSource = "近8日涨停池（东财+同花顺）";
+    // 全市场建池（先统一前置剔除 ST/退市、北交所、停牌），逐只判断形态与今日涨幅
+    const universe = buildUniverse(rows);
+    const candidates = of > 1 ? universe.filter((u, i) => i % of === shard) : universe;
+    const universeSource = "全市场扫描";
 
     const hits = [];
     const diagnostics = [];
@@ -899,7 +891,7 @@ function strategy2() {
     const diag = (c, reason, extra) =>
       diagnostics.push(Object.assign({ code: c.code, name: c.name, reason, pct: c.pct }, extra || {}));
 
-    await mapLimit(candidates, 8, async (c) => {
+    await mapLimit(candidates, 14, async (c) => {
       let bars;
       try {
         const data = await klineQfq(c.code, c.market, "101", 45);
@@ -1045,6 +1037,7 @@ function strategy2() {
     return {
       signalDate,
       universeSource,
+      universe: universe.length,
       candidates: candidates.length,
       hits: hits.slice(0, 120),
       reasonStats,
@@ -1055,8 +1048,11 @@ function strategy2() {
 }
 
 
-function strategy3() {
-  return cached("strategy3", 180000, async () => {
+function strategy3(shard, of) {
+  shard = shard || 0;
+  of = of || 1;
+  const shardKey = of > 1 ? "strategy3-" + shard + "of" + of : "strategy3";
+  return cached(shardKey, 180000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
@@ -1068,15 +1064,9 @@ function strategy3() {
     const signalDate = liveDate || dates[dates.length - 1];
     if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
-    const pastDates = dates.filter((d) => d < signalDate).slice(-8);
-    // 股票池：东方财富涨停池（不可用时回退合并池）
-    let poolLists = await Promise.all(pastDates.map((d) => fetchEmPool(d).catch(() => [])));
-    if (!poolLists.some((list) => list.length)) {
-      poolLists = await Promise.all(pastDates.map((d) => fetchPoolMerged(d).catch(() => [])));
-    }
-    const rawPool = [];
-    poolLists.forEach((list) => list.forEach((x) => rawPool.push({ code: String(x.code), name: x.name })));
-    const candidates = excludeCandidates(rawPool, rows);
+    // 全市场建池：先统一前置剔除（ST/退市、北交所、停牌），再看形态
+    const universe = buildUniverse(rows);
+    const candidates = of > 1 ? universe.filter((u, i) => i % of === shard) : universe;
 
     const hits = [];
     const diagnostics = [];
@@ -1087,7 +1077,7 @@ function strategy3() {
     const diag = (c, reason, extra) =>
       diagnostics.push(Object.assign({ code: c.code, name: c.name, reason }, extra || {}));
 
-    await mapLimit(candidates, 8, async (c) => {
+    await mapLimit(candidates, 14, async (c) => {
       let bars;
       try {
         const data = await klineQfq(c.code, c.market, "101", 45);
@@ -1198,7 +1188,8 @@ function strategy3() {
 
     return {
       signalDate,
-      universeSource: "近8日涨停池（东财+同花顺）",
+      universeSource: "全市场扫描",
+      universe: universe.length,
       candidates: candidates.length,
       hits: hits.slice(0, 150),
       reasonStats,
@@ -2628,8 +2619,8 @@ async function handleApi(req, res, url) {
     else if (p === "/api/market/stats") data = await computeStats().then(stripStats);
     else if (p === "/api/ladder") data = await computeLadder();
     else if (p === "/api/strategy1") data = await strategy1(shardParam, ofParam);
-    else if (p === "/api/strategy2") data = await strategy2();
-    else if (p === "/api/strategy3") data = await strategy3();
+    else if (p === "/api/strategy2") data = await strategy2(shardParam, ofParam);
+    else if (p === "/api/strategy3") data = await strategy3(shardParam, ofParam);
     else if (p === "/api/strategy5") data = await strategy5(shardParam, ofParam);
     else if (p === "/api/strategy4") data = await strategy4(shardParam, ofParam);
     else if (p === "/api/strategy6") data = await strategy6(shardParam, ofParam);

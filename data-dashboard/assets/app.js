@@ -137,17 +137,20 @@
       var base = res[0] || {};
       var hits = [];
       var universe = 0;
+      var candidates = 0;
       var reasonStats = {};
       res.forEach(function (d) {
         if (!d) return;
         hits = hits.concat(d.hits || []);
         universe += num(d.universe) || 0;
+        candidates += num(d.candidates) || 0;
         Object.keys(d.reasonStats || {}).forEach(function (k) {
           reasonStats[k] = (reasonStats[k] || 0) + d.reasonStats[k];
         });
       });
       base.hits = hits;
       base.universe = universe;
+      if (base.candidates != null) base.candidates = candidates;
       if (Object.keys(reasonStats).length) base.reasonStats = reasonStats;
       return base;
     });
@@ -479,7 +482,7 @@
   /* ---------------- 战法2 ---------------- */
   function loadStrategy2() {
     return guard("strategy2", function () {
-      return getJSON(apiPath("/api/strategy2")).then(function (data) {
+      return getSharded("/api/strategy2", 2).then(function (data) {
         state.strategy2 = data;
         renderStrategy2();
         touchUpdated();
@@ -498,7 +501,7 @@
     var s2Th = $("s2Panel").querySelector("th[data-sort-days]");
     if (s2Th) s2Th.textContent = "回调天数 " + (state.s2Days === "asc" ? "↑" : "↓");
     $("s2Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
-    $("s2Scope").textContent = "候选 " + data.candidates + " 只 · 范围 " + (data.universeSource || "--");
+    $("s2Scope").textContent = "全市场 " + (data.universe || 0) + " 只（剔除 ST/北交所/停牌）· 逐只计算 " + data.candidates + " 只";
 
     var body = $("s2Body");
     if (!hits.length) {
@@ -546,7 +549,7 @@
   /* ---------------- 战法3 ---------------- */
   function loadStrategy3() {
     return guard("strategy3", function () {
-      return getJSON(apiPath("/api/strategy3"), 150000).then(function (data) {
+      return getSharded("/api/strategy3", 2).then(function (data) {
         state.strategy3 = data;
         renderStrategy3();
         touchUpdated();
@@ -565,7 +568,7 @@
     var s3Th = $("s3Panel").querySelector("th[data-sort-days]");
     if (s3Th) s3Th.textContent = "回调天数 " + (state.s3Days === "asc" ? "↑" : "↓");
     $("s3Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
-    $("s3Scope").textContent = "候选 " + data.candidates + " 只 · 范围 " + (data.universeSource || "--");
+    $("s3Scope").textContent = "全市场 " + (data.universe || 0) + " 只（剔除 ST/北交所/停牌）· 逐只计算 " + data.candidates + " 只";
 
     var body = $("s3Body");
     if (!hits.length) {
