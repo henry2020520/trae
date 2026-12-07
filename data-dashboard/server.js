@@ -2063,8 +2063,8 @@ function strategy7(shard, of) {
       for (let i = l1Idx; i <= l2Idx; i += 1) {
         if (bars[i].high > neck) neck = bars[i].high;
       }
-      const midBase = (l1 + l2) / 2;
-      const bounce = (neck / midBase - 1) * 100;
+      // 中间反弹 = 颈线 / 一底 - 1
+      const bounce = (neck / l1 - 1) * 100;
       if (bounce < 8 || bounce > 25) {
         bump("中间反弹不在8-25%");
         diag(c, "中间反弹不在8-25%", { bounce, gap });
