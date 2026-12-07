@@ -611,6 +611,27 @@ function isBoardExcluded(code, name) {
   return false;
 }
 
+// 前置剔除（所有战法通用）：ST/*ST/退市、北交所、停牌/无当日行情；名称以实时快照为准
+function excludeCandidates(list, rows) {
+  const snapshot = new Map();
+  rows.forEach((r) => snapshot.set(String(r.code), r));
+  const snapshotValid = rows.filter((r) => toNum(r.trade) > 0).length > 100;
+  const out = [];
+  const seen = new Set();
+  list.forEach((c) => {
+    const code = String((c && c.code) || "");
+    if (!code || seen.has(code)) return;
+    seen.add(code);
+    const row = snapshot.get(code);
+    const name = (row && row.name) || (c && c.name) || "";
+    if (isBoardExcluded(code, name)) return;
+    if (snapshotValid && (!row || !(toNum(row.trade) > 0))) return;
+    const market = row ? MARKET_OF[String(row.symbol || "").slice(0, 2)] : c.market;
+    out.push({ code, name, market: market == null ? 0 : market });
+  });
+  return out;
+}
+
 // 统一股票池：先做可前置的剔除（ST/退市、北交所、停牌无价、可选今日涨幅门槛），再进入 K 线重活
 function buildUniverse(rows, opts) {
   const snapshotValid = rows.filter((r) => toNum(r.trade) > 0).length > 100;
@@ -683,31 +704,15 @@ function strategy1(shard, of) {
     const winSet = new Set(windowDates);
 
     let universeSource = "全市场扫描";
-    const universe = [];
+    let rawPool = [];
     if (snapshotValid) {
-      rows.forEach((r) => {
-        const code = String(r.code || "");
-        const name = r.name || "";
-        if (!code || !name) return;
-        if (isBoardExcluded(code, name)) return;
-        const m = MARKET_OF[String(r.symbol || "").slice(0, 2)];
-        universe.push({ code, name, market: m == null ? 0 : m });
-      });
+      rawPool = rows.map((r) => ({ code: String(r.code || ""), name: r.name || "" }));
     } else {
       universeSource = "涨停池（东财+同花顺）";
       const poolSets = await Promise.all(windowDates.map((d) => fetchPoolMerged(d).catch(() => [])));
-      const seen = new Set();
-      poolSets.forEach((list) =>
-        list.forEach((x) => {
-          const code = String(x.code);
-          if (seen.has(code)) return;
-          seen.add(code);
-          if (isBoardExcluded(code, x.name)) return;
-          const market = /^6/.test(code) ? 1 : /^(0|3)/.test(code) ? 0 : 2;
-          universe.push({ code, name: x.name, market });
-        })
-      );
+      poolSets.forEach((list) => list.forEach((x) => rawPool.push({ code: String(x.code), name: x.name })));
     }
+    const universe = excludeCandidates(rawPool, rows);
     if (!universe.length) throw new Error("行情数据暂不可用，请稍后重试");
     const scanList = of > 1 ? universe.filter((u, i) => i % of === shard) : universe;
 
@@ -727,10 +732,15 @@ function strategy1(shard, of) {
         return;
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
-      if (bars.length < 3) return;
+      if (!bars.length) return;
       const last = bars[bars.length - 1];
+      // 剔除优先：停牌/无当日行情先排除，再判断上市天数与形态
       if (last.date !== signalDate) {
         bump("停牌/无最新行情");
+        return;
+      }
+      if (bars.length < 3) {
+        bump("上市不足3日");
         return;
       }
       const closeAt = (i) => bars[i].close;
@@ -871,21 +881,12 @@ function strategy2() {
     const snapPct = snapshotValid
       ? new Map(rows.map((r) => [String(r.code), toNum(r.changepercent)]))
       : null;
-    const candidates = [];
-    const seen = new Set();
-    poolLists.forEach((list) => {
-      list.forEach((x) => {
-        const code = String(x.code);
-        if (seen.has(code)) return;
-        seen.add(code);
-        if (isBoardExcluded(code, x.name)) return;
-        if (snapPct) {
-          const pct = snapPct.get(code);
-          if (pct != null && pct < 3) return;
-        }
-        const market = /^6/.test(code) ? 1 : /^(0|3)/.test(code) ? 0 : 2;
-        candidates.push({ code, name: x.name, market });
-      });
+    // 先做统一前置剔除（ST/退市、北交所、停牌），再按今日涨幅 <3% 硬门槛缩小范围
+    const rawPool = [];
+    poolLists.forEach((list) => list.forEach((x) => rawPool.push({ code: String(x.code), name: x.name })));
+    const candidates = excludeCandidates(rawPool, rows).filter((c) => {
+      const pct = snapPct ? snapPct.get(c.code) : null;
+      return pct == null || pct >= 3;
     });
     const universeSource = "近8日涨停池（东财+同花顺）";
 
@@ -908,12 +909,14 @@ function strategy2() {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
-      if (n < 8) return;
+      if (!n) return;
       const last = bars[n - 1];
+      // 剔除优先：停牌/无当日行情先排除，再判断 K 线长度与形态
       if (last.date !== signalDate) {
         bump("停牌/无最新行情");
         return;
       }
+      if (n < 8) return;
       const sigPct = (last.close / bars[n - 2].close - 1) * 100;
       const isBoard = (i) => i >= 0 && isLimitUpBar(bars, i, c.code);
 
@@ -1071,18 +1074,9 @@ function strategy3() {
     if (!poolLists.some((list) => list.length)) {
       poolLists = await Promise.all(pastDates.map((d) => fetchPoolMerged(d).catch(() => [])));
     }
-    const candidates = [];
-    const seen = new Set();
-    poolLists.forEach((list) => {
-      list.forEach((x) => {
-        const code = String(x.code);
-        if (seen.has(code)) return;
-        seen.add(code);
-        if (isBoardExcluded(code, x.name)) return;
-        const market = /^6/.test(code) ? 1 : /^(0|3)/.test(code) ? 0 : 2;
-        candidates.push({ code, name: x.name, market });
-      });
-    });
+    const rawPool = [];
+    poolLists.forEach((list) => list.forEach((x) => rawPool.push({ code: String(x.code), name: x.name })));
+    const candidates = excludeCandidates(rawPool, rows);
 
     const hits = [];
     const diagnostics = [];
@@ -1103,12 +1097,14 @@ function strategy3() {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
-      if (n < 20) return;
+      if (!n) return;
       const last = bars[n - 1];
+      // 剔除优先：停牌/无当日行情先排除，再判断 K 线长度与形态
       if (last.date !== signalDate) {
         bump("停牌/无最新行情");
         return;
       }
+      if (n < 20) return;
       // 收盘涨停：收盘价=涨停价（相对容差 max(0.12%, 半分钱)），且收盘价=当日最高价（一字板亦可，不设振幅条件）
       const isBoardBar = (i) => {
         if (i < 1) return false;
@@ -1266,14 +1262,16 @@ function strategy5(shard, of) {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
+      if (!n) return;
+      const last = bars[n - 1];
+      // 剔除优先：停牌/无当日行情先排除，再判断 K 线长度与形态
+      if (last.date !== signalDate) {
+        bump("停牌/无最新行情");
+        return;
+      }
       // 用可得区间：不足一年也照算，仅要求足够计算 MA20 与前置 20 日状态
       if (n < 30) {
         bump("K线不足30根");
-        return;
-      }
-      const last = bars[n - 1];
-      if (last.date !== signalDate) {
-        bump("停牌/无最新行情");
         return;
       }
 
@@ -1436,14 +1434,16 @@ function strategy4(shard, of) {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
-      // ① 先剔除：上市不足 60 日（ST/北交所/停牌已在建池时前置剔除）
-      if (n < 60) {
-        bump("上市不足60日");
-        return;
-      }
+      if (!n) return;
       const last = bars[n - 1];
+      // ① 剔除优先：停牌/无当日行情先排除（ST/北交所已在建池时前置剔除）
       if (last.date !== signalDate) {
         bump("停牌/无最新行情");
+        return;
+      }
+      // 再判断上市不足 60 日
+      if (n < 60) {
+        bump("上市不足60日");
         return;
       }
       // ① 连板：近 40 个交易日（T-40~T）最大连续收盘涨停 ≥2 天
@@ -1645,12 +1645,14 @@ function strategy9(shard, of) {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
-      if (n < 6) {
-        bump("历史不足");
-        return;
-      }
+      if (!n) return;
+      // 剔除优先：停牌/无当日行情先排除，再判断 K 线长度与形态
       if (bars[n - 1].date !== signalDate) {
         bump("停牌/无最新K线");
+        return;
+      }
+      if (n < 6) {
+        bump("历史不足");
         return;
       }
       const t = n - 1;
@@ -1779,13 +1781,15 @@ function strategy8(shard, of) {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
-      if (n < 80) {
-        bump("历史不足80根");
-        return;
-      }
+      if (!n) return;
       const last = bars[n - 1];
+      // 剔除优先：停牌/无当日行情先排除，再判断 K 线长度与形态
       if (last.date !== signalDate) {
         bump("停牌/无最新K线");
+        return;
+      }
+      if (n < 80) {
+        bump("历史不足80根");
         return;
       }
       const closes = bars.map((b) => b.close);
@@ -2015,17 +2019,19 @@ function strategy7(shard, of) {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
-      if (n < 41) {
-        bump("上市不足40个交易日");
-        return;
-      }
+      if (!n) return;
       const last = bars[n - 1];
+      // 剔除优先：停牌/无成交先排除，再判断 K 线长度与 W 底形态
       if (last.date !== signalDate) {
         bump("停牌/无最新行情");
         return;
       }
       if (!(last.volume > 0)) {
         bump("当日无成交");
+        return;
+      }
+      if (n < 41) {
+        bump("上市不足40个交易日");
         return;
       }
 
@@ -2191,13 +2197,15 @@ function strategy6(shard, of) {
       }
       bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
       const n = bars.length;
-      if (n < 25) {
-        bump("上市不足25日");
-        return;
-      }
+      if (!n) return;
       const last = bars[n - 1];
+      // 剔除优先：停牌/无当日行情先排除（ST/北交所已在建池时前置剔除）
       if (last.date !== signalDate) {
         bump("停牌/无最新行情");
+        return;
+      }
+      if (n < 25) {
+        bump("上市不足25日");
         return;
       }
       const pct = (last.close / bars[n - 2].close - 1) * 100;
