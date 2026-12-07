@@ -606,7 +606,7 @@ async function fetchEmZtStreaks(date) {
 }
 
 function isBoardExcluded(code, name) {
-  if (/^(4|8|9)/.test(code)) return true;
+  if (/^(4|8)/.test(code) || /^92/.test(code)) return true;
   if (/ST|退/i.test(name || "")) return true;
   return false;
 }
@@ -2014,33 +2014,21 @@ function strategy7(shard, of) {
       }
 
       const w0 = Math.max(1, n - 30);
-      const lows = [];
-      for (let i = w0 + 3; i < n; i += 1) {
-        const left = bars.slice(i - 3, i).map((b) => b.low);
-        const right = bars.slice(i + 1, Math.min(i + 4, n)).map((b) => b.low);
-        const minLeft = Math.min.apply(null, left);
-        const minRight = right.length ? Math.min.apply(null, right) : Infinity;
-        if (bars[i].low < minLeft && bars[i].low < minRight) lows.push(i);
+      // 二底：近 5 个交易日内的最低价（不要求摆动低点）
+      let l2Idx = n - 1;
+      for (let i = Math.max(w0, n - 5); i < n; i += 1) {
+        if (bars[i].low < bars[l2Idx].low) l2Idx = i;
       }
-      if (!lows.length) {
-        bump("窗口内无摆动低点");
-        return;
-      }
-
-      const l2Idx = lows[lows.length - 1];
-      if (n - 1 - l2Idx > 4) {
-        bump("二底不在近5日");
-        return;
-      }
-      const l1Pool = lows.filter((i) => i <= l2Idx - 8);
-      if (!l1Pool.length) {
+      // 一底：二底前 ≥8 日的区间最低价（不要求摆动低点）
+      const l1End = l2Idx - 8;
+      if (l1End < w0) {
         bump("一底距二底不足8日");
         return;
       }
-      let l1Idx = l1Pool[0];
-      l1Pool.forEach((i) => {
+      let l1Idx = w0;
+      for (let i = w0; i <= l1End; i += 1) {
         if (bars[i].low < bars[l1Idx].low) l1Idx = i;
-      });
+      }
 
       const l1 = bars[l1Idx].low;
       const l2 = bars[l2Idx].low;
