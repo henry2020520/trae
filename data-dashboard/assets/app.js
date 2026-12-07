@@ -852,7 +852,7 @@
 
     $("s7Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + (data.hits || []).length + " 只" +
       (hits.length !== (data.hits || []).length ? "（筛选后 " + hits.length + " 只）" : "");
-    $("s7Scope").textContent = "全市场 " + data.universe + " 只 · 30 日窗口 · 不复权";
+    $("s7Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST/北交所/停牌）· 30 日窗口 · 前复权";
 
     var body = $("s7Body");
     if (!hits.length) {
@@ -920,7 +920,7 @@
     var counts = data.ruleCounts || {};
     $("s8Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + all.length + " 只（双规则 " +
       (counts.both || 0) + " / 规则1 " + (counts.r1 || 0) + " / 规则2 " + (counts.r2 || 0) + "）";
-    $("s8Scope").textContent = "沪深北全 A " + data.universe + " 只 · MA 金叉近 5 日";
+    $("s8Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST/北交所/停牌）· MA 金叉近 5 日";
 
     var body = $("s8Body");
     if (!hits.length) {
@@ -966,7 +966,7 @@
     var counts = data.ruleCounts || {};
     $("s9Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length +
       " 只（规则1 " + (counts.r1 || 0) + " / 规则2 " + (counts.r2 || 0) + "）";
-    $("s9Scope").textContent = "沪深全 A " + data.universe + " 只 · 剔除 ST/北交所";
+    $("s9Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST/北交所/停牌）· 倒垂线两份规则";
 
     var body = $("s9Body");
     if (!hits.length) {
