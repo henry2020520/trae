@@ -2041,6 +2041,13 @@ function strategy7(shard, of) {
         bump("两底间隔不在10-26日");
         return;
       }
+      // 一底与二底之间不得出现低于一底的日低
+      for (let i = l1Idx + 1; i <= l2Idx; i += 1) {
+        if (bars[i].low < l1) {
+          bump("两底之间跌破一底");
+          return;
+        }
+      }
       const raise = (l2 / l1 - 1) * 100;
       if (raise < 0.5 || raise > 6) {
         bump("底部抬高幅度不在0.5-6%");
