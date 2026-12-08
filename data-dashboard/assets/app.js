@@ -16,6 +16,7 @@
     strategy7: null,
     strategy8: null,
     strategy9: null,
+    strategy10: null,
     s2Days: "desc",
     s3Days: "desc",
     s1BaseDir: "asc",
@@ -1031,6 +1032,48 @@
     }
   }
 
+  /* ---------------- 战法10 二板巨量分歧 ---------------- */
+  function loadStrategy10() {
+    $("s10Meta").textContent = "全市场扫描中…";
+    return guard("strategy10", function () {
+      return getSharded("/api/strategy10", 2).then(function (data) {
+        state.strategy10 = data;
+        renderStrategy10();
+        touchUpdated();
+      });
+    });
+  }
+
+  function renderStrategy10() {
+    var data = state.strategy10;
+    if (!data || !$("s10Body")) return;
+    var hits = data.hits || [];
+    $("s10Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
+    $("s10Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST/北交所/停牌）· 二板后巨量分歧";
+
+    var body = $("s10Body");
+    if (!hits.length) {
+      body.innerHTML = '<tr><td colspan="12" class="table-empty">今日无符合形态的二板巨量分歧</td></tr>';
+    } else {
+      body.innerHTML = hits.map(function (h, i) {
+        return "<tr>" +
+          '<td class="col-idx">' + (i + 1) + "</td>" +
+          "<td>" + esc(h.code) + "</td>" +
+          '<td class="stock-name">' + esc(h.name) + "</td>" +
+          '<td class="num">' + fmtPrice(h.close) + "</td>" +
+          '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
+          "<td>" + esc(h.t2Date || "--") + "</td>" +
+          "<td>" + esc(h.t1Date || "--") + "</td>" +
+          '<td class="num">' + (num(h.volRatio1) || 0).toFixed(2) + "×</td>" +
+          '<td class="num">' + (num(h.volRatioT) || 0).toFixed(2) + "×</td>" +
+          '<td class="num">' + (num(h.bodyRatio) || 0).toFixed(0) + "%</td>" +
+          '<td class="num">' + fmtPrice(h.upper) + " / " + fmtPrice(h.lower) + "</td>" +
+          '<td class="num">' + fmtPrice(h.t1Open) + " / " + fmtPrice(h.low) + "</td>" +
+          "</tr>";
+      }).join("");
+    }
+  }
+
   /* ---------------- 时间与状态 ---------------- */
   function touchUpdated() {
     var now = shanghaiNow();
@@ -1111,6 +1154,7 @@
       $("s7Panel").hidden = key !== "s7";
       $("s8Panel").hidden = key !== "s8";
       $("s9Panel").hidden = key !== "s9";
+      $("s10Panel").hidden = key !== "s10";
       if (key === "s2" && !state.strategy2) loadStrategy2();
       if (key === "s3" && !state.strategy3) loadStrategy3();
       if (key === "s4" && !state.strategy4) loadStrategy4();
@@ -1119,6 +1163,7 @@
       if (key === "s7" && !state.strategy7) loadStrategy7();
       if (key === "s8" && !state.strategy8) loadStrategy8();
       if (key === "s9" && !state.strategy9) loadStrategy9();
+      if (key === "s10" && !state.strategy10) loadStrategy10();
     });
 
     $("s1Panel").addEventListener("click", function (e) {
@@ -1233,6 +1278,7 @@
     if (state.strategy7) loadStrategy7();
     if (state.strategy8) loadStrategy8();
     if (state.strategy9) loadStrategy9();
+    if (state.strategy10) loadStrategy10();
     state.forceRefresh = false;
   }
 
@@ -1259,7 +1305,8 @@
     { n: 6, body: "s6Body" },
     { n: 7, body: "s7Body" },
     { n: 8, body: "s8Body" },
-    { n: 9, body: "s9Body" }
+    { n: 9, body: "s9Body" },
+    { n: 10, body: "s10Body" }
   ];
 
   function pagedRows(tbody) {
