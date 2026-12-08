@@ -2288,7 +2288,7 @@ function strategy6(shard, of, asof) {
   });
 }
 
-/* ---------------- 战法10：2板，第3日巨量分歧 ---------------- */
+/* ---------------- 战法10：双涨停巨量分歧十字星 ---------------- */
 function strategy10(shard, of, asof) {
   shard = shard || 0;
   of = of || 1;

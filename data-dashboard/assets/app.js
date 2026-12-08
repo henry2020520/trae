@@ -1032,7 +1032,7 @@
     }
   }
 
-  /* ---------------- 战法10 二板巨量分歧 ---------------- */
+  /* ---------------- 战法10 双涨停巨量分歧十字星 ---------------- */
   function loadStrategy10() {
     $("s10Meta").textContent = "全市场扫描中…";
     return guard("strategy10", function () {
@@ -1049,11 +1049,11 @@
     if (!data || !$("s10Body")) return;
     var hits = data.hits || [];
     $("s10Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
-    $("s10Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST/北交所/停牌）· 二板后巨量分歧";
+    $("s10Scope").textContent = "全市场 " + data.universe + " 只（剔除 ST/北交所/停牌）· 双涨停巨量分歧十字星";
 
     var body = $("s10Body");
     if (!hits.length) {
-      body.innerHTML = '<tr><td colspan="12" class="table-empty">今日无符合形态的二板巨量分歧</td></tr>';
+      body.innerHTML = '<tr><td colspan="12" class="table-empty">今日无符合形态的双涨停巨量分歧十字星</td></tr>';
     } else {
       body.innerHTML = hits.map(function (h, i) {
         return "<tr>" +
