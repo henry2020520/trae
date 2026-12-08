@@ -18,8 +18,9 @@
     strategy9: null,
     s2Days: "desc",
     s3Days: "desc",
+    s1BaseDir: "asc",
     s8Rule: "all",
-    s7Sort: { key: "distNeck", dir: "asc" },
+    s7Sort: { key: "l2Date", dir: "asc" },
     s5Sort: { dir: "desc" },
     s7Chips: { today: false, neck: false, shrink: false },
     s7Query: "",
@@ -419,6 +420,14 @@
     var shown = mode === "all" ? hits : hits.filter(function (h) {
       return h.modes.indexOf(Number(mode)) !== -1;
     });
+    var baseDir = state.s1BaseDir === "asc" ? 1 : -1;
+    shown = shown.slice().sort(function (a, b) {
+      var da = a.baseDate || "";
+      var db = b.baseDate || "";
+      return (da < db ? -1 : da > db ? 1 : 0) * baseDir;
+    });
+    var s1BaseTh = document.querySelector('#s1Panel th[data-sort-base]');
+    if (s1BaseTh) s1BaseTh.textContent = "涨停日 " + (state.s1BaseDir === "asc" ? "↑" : "↓");
 
     var counts = { all: hits.length };
     hits.forEach(function (h) {
@@ -846,12 +855,24 @@
     var key = state.s7Sort.key;
     var dir = state.s7Sort.dir === "asc" ? 1 : -1;
     hits.sort(function (a, b) {
+      if (key === "l2Date") {
+        var da = a.l2Date || "";
+        var db = b.l2Date || "";
+        if (!da) return 1;
+        if (!db) return -1;
+        return (da < db ? -1 : da > db ? 1 : 0) * dir;
+      }
       var x = num(a[key]);
       var y = num(b[key]);
       if (x == null) return 1;
       if (y == null) return -1;
       return (x - y) * dir;
     });
+    var s7DateTh = document.querySelector('#s7Panel th[data-sort="l2Date"]');
+    if (s7DateTh) {
+      s7DateTh.textContent = "二底日期" +
+        (state.s7Sort.key === "l2Date" ? (state.s7Sort.dir === "asc" ? " ↑" : " ↓") : "");
+    }
 
     $("s7Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + (data.hits || []).length + " 只" +
       (hits.length !== (data.hits || []).length ? "（筛选后 " + hits.length + " 只）" : "");
@@ -1100,6 +1121,12 @@
       if (key === "s9" && !state.strategy9) loadStrategy9();
     });
 
+    $("s1Panel").addEventListener("click", function (e) {
+      if (!e.target.closest("th[data-sort-base]")) return;
+      state.s1BaseDir = state.s1BaseDir === "asc" ? "desc" : "asc";
+      renderStrategy1();
+    });
+
     $("s2Panel").addEventListener("click", function (e) {
       if (!e.target.closest("th[data-sort-days]")) return;
       state.s2Days = state.s2Days === "desc" ? "asc" : "desc";
@@ -1221,10 +1248,172 @@
     refreshAll(true);
   }
 
+  /* ---------------- 战法结果分页 ---------------- */
+  var PAGE_SIZE = 50;
+  var STRATEGY_TABLES = [
+    { n: 1, body: "s1Body" },
+    { n: 2, body: "s2Body" },
+    { n: 3, body: "s3Body" },
+    { n: 4, body: "s4Body" },
+    { n: 5, body: "s5Body" },
+    { n: 6, body: "s6Body" },
+    { n: 7, body: "s7Body" },
+    { n: 8, body: "s8Body" },
+    { n: 9, body: "s9Body" }
+  ];
+
+  function pagedRows(tbody) {
+    return Array.prototype.slice.call(tbody.querySelectorAll("tr")).filter(function (tr) {
+      return !tr.classList.contains("table-empty");
+    });
+  }
+
+  function applyPagination(tbodyId) {
+    var tbody = $(tbodyId);
+    if (!tbody || !tbody.__pg) return;
+    var pg = tbody.__pg;
+    var rows = pagedRows(tbody);
+    var pager = pg.el;
+    if (!rows.length) {
+      pager.hidden = true;
+      return;
+    }
+    var pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+    if (pg.page < 1) pg.page = 1;
+    if (pg.page > pages) pg.page = pages;
+    var start = (pg.page - 1) * PAGE_SIZE;
+    var end = start + PAGE_SIZE;
+    rows.forEach(function (tr, i) {
+      tr.style.display = i >= start && i < end ? "" : "none";
+    });
+    if (rows.length <= PAGE_SIZE) {
+      pager.hidden = true;
+      return;
+    }
+    pager.hidden = false;
+    pager.querySelector(".pager-info").textContent =
+      "第 " + pg.page + " / " + pages + " 页 · 共 " + rows.length + " 条";
+    pager.querySelector('[data-pg="prev"]').disabled = pg.page <= 1;
+    pager.querySelector('[data-pg="next"]').disabled = pg.page >= pages;
+  }
+
+  function setupPagination(tbodyId) {
+    var tbody = $(tbodyId);
+    if (!tbody || tbody.__pg) return;
+    tbody.__pg = { page: 1 };
+    var wrap = tbody.closest(".table-wrap") || tbody.closest("table");
+    var pager = document.createElement("div");
+    pager.className = "pager";
+    pager.hidden = true;
+    pager.innerHTML =
+      '<button type="button" class="pager-btn" data-pg="prev">上一页</button>' +
+      '<span class="pager-info"></span>' +
+      '<button type="button" class="pager-btn" data-pg="next">下一页</button>';
+    if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(pager, wrap.nextSibling);
+    else tbody.parentNode.insertBefore(pager, tbody.nextSibling);
+    tbody.__pg.el = pager;
+    pager.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-pg]");
+      if (!b || b.disabled) return;
+      var rows = pagedRows(tbody);
+      var pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+      if (b.getAttribute("data-pg") === "prev") tbody.__pg.page = Math.max(1, tbody.__pg.page - 1);
+      else tbody.__pg.page = Math.min(pages, tbody.__pg.page + 1);
+      applyPagination(tbodyId);
+    });
+    var obs = new MutationObserver(function () {
+      tbody.__pg.page = 1;
+      applyPagination(tbodyId);
+    });
+    obs.observe(tbody, { childList: true });
+    applyPagination(tbodyId);
+  }
+
+  /* ---------------- 上一交易日回测 ---------------- */
+  var BACKTEST_LABEL = "上一交易日回测";
+
+  function renderBacktest(container, data) {
+    var hits = (data.hits || []).slice();
+    var sig = data.signalDate || "--";
+    if (!hits.length) {
+      container.innerHTML =
+        '<div class="bt-head"><b>回测日 ' + esc(sig) + '</b> · 命中 0 只</div>' +
+        '<p class="bt-empty">该战法在上一交易日无命中。</p>';
+      return;
+    }
+    var vals = hits
+      .map(function (h) { return num(h.retPct); })
+      .filter(function (v) { return v != null; });
+    var avg = vals.length
+      ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length
+      : null;
+    var up = vals.filter(function (v) { return v > 0; }).length;
+    var rows = hits.map(function (h, i) {
+      return (
+        "<tr><td class=\"col-idx\">" + (i + 1) + "</td><td>" + esc(h.code) + "</td><td>" + esc(h.name) +
+        "</td><td class=\"num\">" + fmtPrice(h.close) + "</td><td class=\"num\">" + fmtPrice(h.livePrice) +
+        "</td><td class=\"num " + chgClass(h.retPct) + "\">" + fmtPct(h.retPct) + "</td></tr>"
+      );
+    }).join("");
+    container.innerHTML =
+      '<div class="bt-head"><b>回测日 ' + esc(sig) + "</b> · 命中 " + hits.length + " 只 · 平均 " +
+      fmtPct(avg) + " · 上涨 " + up + "/" + vals.length +
+      ' <span class="muted">（上日收盘买入 → 今日现价）</span></div>' +
+      '<div class="bt-table-wrap"><table class="table bt-table"><thead><tr>' +
+      '<th class="col-idx">#</th><th>代码</th><th>名称</th>' +
+      '<th class="num">上日收盘</th><th class="num">今日现价</th><th class="num">今日涨跌</th>' +
+      "</tr></thead><tbody>" + rows + "</tbody></table></div>";
+  }
+
+  function setupBacktest(n, tbodyId) {
+    var tbody = $(tbodyId);
+    if (!tbody || tbody.__bt) return;
+    tbody.__bt = true;
+    var wrap = tbody.closest(".table-wrap") || tbody.closest("table");
+    var block = document.createElement("div");
+    block.className = "bt-block";
+    block.innerHTML =
+      '<button type="button" class="bt-toggle">' + BACKTEST_LABEL + "</button>" +
+      '<div class="bt-content" hidden></div>';
+    if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(block, wrap.nextSibling);
+    else tbody.parentNode.insertBefore(block, tbody.nextSibling);
+    var btn = block.querySelector(".bt-toggle");
+    var content = block.querySelector(".bt-content");
+    var loaded = false;
+    btn.addEventListener("click", function () {
+      if (!content.hidden) {
+        content.hidden = true;
+        btn.classList.remove("active");
+        return;
+      }
+      content.hidden = false;
+      btn.classList.add("active");
+      if (loaded) return;
+      content.innerHTML = '<p class="bt-loading">回测计算中…（按上一交易日重跑该战法，约 20–40 秒）</p>';
+      getSharded("/api/strategy" + n + "?asof=prev", 2)
+        .then(function (data) {
+          loaded = true;
+          renderBacktest(content, data);
+        })
+        .catch(function (err) {
+          content.innerHTML =
+            '<p class="bt-empty">回测失败：' + esc(err && err.message ? err.message : "请稍后重试") + "</p>";
+        });
+    });
+  }
+
+  function initStrategyExtras() {
+    STRATEGY_TABLES.forEach(function (t) {
+      setupBacktest(t.n, t.body);
+      setupPagination(t.body);
+    });
+  }
+
   function init() {
     renderClock();
     setInterval(renderClock, 1000);
     bindUI();
+    initStrategyExtras();
     maybeAutoRefresh();
     refreshAll();
     highlightNav();

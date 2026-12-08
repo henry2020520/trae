@@ -37,8 +37,9 @@ const MIME = {
   ".txt": "text/plain; charset=utf-8"
 };
 
-function strategyKey(base, shard, of) {
-  return of > 1 ? base + "-" + shard + "of" + of : base;
+function strategyKey(base, shard, of, asof) {
+  const k = of > 1 ? base + "-" + shard + "of" + of : base;
+  return asof === "prev" ? k + "-bt" : k;
 }
 
 function shardRows(rows, shard, of) {
@@ -531,6 +532,37 @@ function appendLiveBar(bars, row, signalDate) {
   return bars;
 }
 
+// 上一交易日（T-1）回测：取早于 liveDate 的最近交易日
+function prevTradeDate(dates, liveDate) {
+  const today = liveDate || (dates.length ? dates[dates.length - 1] : "");
+  for (let i = dates.length - 1; i >= 0; i -= 1) {
+    if (dates[i] < today) return dates[i];
+  }
+  return dates.length >= 2 ? dates[dates.length - 2] : today;
+}
+
+// 截断到指定日期（含），用于按历史交易日运行策略
+function truncateBarsTo(bars, date) {
+  let i = bars.length - 1;
+  while (i >= 0 && bars[i].date > date) i -= 1;
+  return i === bars.length - 1 ? bars : bars.slice(0, i + 1);
+}
+
+function prepareSignalBars(bars, row, signalDate, asofPrev) {
+  return asofPrev ? truncateBarsTo(bars, signalDate) : appendLiveBar(bars, row, signalDate);
+}
+
+// 回测收益：信号日收盘 → 今日现价
+function attachBacktestReturns(hits, barMap) {
+  (hits || []).forEach((h) => {
+    const row = barMap.get(h.code);
+    const px = row ? toNum(row.trade) : null;
+    h.livePrice = px;
+    h.retPct = px && h.close ? (px / h.close - 1) * 100 : null;
+  });
+  return hits;
+}
+
 async function emPoolCount(kind, date) {
   const day = String(date).replace(/-/g, "");
   return cached(`pool:cnt:${kind}:${day}`, 3600000, async () => {
@@ -671,10 +703,10 @@ function isLimitUpBar(bars, i, code) {
   return close >= limit - 0.008;
 }
 
-function strategy1(shard, of) {
+function strategy1(shard, of, asof) {
   shard = shard || 0;
   of = of || 1;
-  const shardKey = of > 1 ? "strategy1-" + shard + "of" + of : "strategy1";
+  const shardKey = (of > 1 ? "strategy1-" + shard + "of" + of : "strategy1") + (asof === "prev" ? "-bt" : "");
   return cached(shardKey, 1800000, async () => {
     const stats = await computeStats();
     const snapshot = new Map();
@@ -699,8 +731,9 @@ function strategy1(shard, of) {
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     if (liveDate && dates[dates.length - 1] !== liveDate) dates.push(liveDate);
-    const signalIdx = dates.length - 1;
-    const signalDate = dates[signalIdx];
+    const asofPrev = asof === "prev";
+    const signalDate = asofPrev ? prevTradeDate(dates, liveDate) : dates[dates.length - 1];
+    const signalIdx = Math.max(0, dates.indexOf(signalDate));
     const windowDates = dates.slice(Math.max(0, signalIdx - 8), signalIdx);
     const winSet = new Set(windowDates);
 
@@ -732,7 +765,7 @@ function strategy1(shard, of) {
       } catch (err) {
         return;
       }
-      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
+      bars = prepareSignalBars(bars, barMap.get(c.code), signalDate, asofPrev);
       if (!bars.length) return;
       const last = bars[bars.length - 1];
       // 剔除优先：停牌/无当日行情先排除，再判断上市天数与形态
@@ -861,10 +894,10 @@ function avgVol(bars, endExclusive, count) {
   return cnt ? sum / cnt : 0;
 }
 
-function strategy2(shard, of) {
+function strategy2(shard, of, asof) {
   shard = shard || 0;
   of = of || 1;
-  const shardKey = of > 1 ? "strategy2-" + shard + "of" + of : "strategy2";
+  const shardKey = (of > 1 ? "strategy2-" + shard + "of" + of : "strategy2") + (asof === "prev" ? "-bt" : "");
   return cached(shardKey, 180000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
@@ -875,8 +908,9 @@ function strategy2(shard, of) {
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
-    const signalDate = liveDate || dates[dates.length - 1];
-    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
+    const asofPrev = asof === "prev";
+    const signalDate = asofPrev ? prevTradeDate(dates, liveDate) : liveDate || dates[dates.length - 1];
+    if (!asofPrev && dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     // 全市场建池（先统一前置剔除 ST/退市、北交所、停牌），逐只判断形态与今日涨幅
     const universe = buildUniverse(rows);
@@ -900,7 +934,7 @@ function strategy2(shard, of) {
       } catch (err) {
         return;
       }
-      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
+      bars = prepareSignalBars(bars, barMap.get(c.code), signalDate, asofPrev);
       const n = bars.length;
       if (!n) return;
       const last = bars[n - 1];
@@ -1049,10 +1083,10 @@ function strategy2(shard, of) {
 }
 
 
-function strategy3(shard, of) {
+function strategy3(shard, of, asof) {
   shard = shard || 0;
   of = of || 1;
-  const shardKey = of > 1 ? "strategy3-" + shard + "of" + of : "strategy3";
+  const shardKey = (of > 1 ? "strategy3-" + shard + "of" + of : "strategy3") + (asof === "prev" ? "-bt" : "");
   return cached(shardKey, 180000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
@@ -1062,8 +1096,9 @@ function strategy3(shard, of) {
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
-    const signalDate = liveDate || dates[dates.length - 1];
-    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
+    const asofPrev = asof === "prev";
+    const signalDate = asofPrev ? prevTradeDate(dates, liveDate) : liveDate || dates[dates.length - 1];
+    if (!asofPrev && dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     // 全市场建池：先统一前置剔除（ST/退市、北交所、停牌），再看形态
     const universe = buildUniverse(rows);
@@ -1086,7 +1121,7 @@ function strategy3(shard, of) {
       } catch (err) {
         return;
       }
-      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
+      bars = prepareSignalBars(bars, barMap.get(c.code), signalDate, asofPrev);
       const n = bars.length;
       if (!n) return;
       const last = bars[n - 1];
@@ -1218,8 +1253,8 @@ function emaSeries(values, period) {
   return out;
 }
 
-function strategy5(shard, of) {
-  const shardKey = of > 1 ? "strategy5-" + shard + "of" + of : "strategy5";
+function strategy5(shard, of, asof) {
+  const shardKey = (of > 1 ? "strategy5-" + shard + "of" + of : "strategy5") + (asof === "prev" ? "-bt" : "");
   return cached(shardKey, 1800000, async () => {
     const stats = await computeStats();
     const rows = await scanMarket();
@@ -1229,8 +1264,9 @@ function strategy5(shard, of) {
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
-    const signalDate = liveDate || dates[dates.length - 1];
-    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
+    const asofPrev = asof === "prev";
+    const signalDate = asofPrev ? prevTradeDate(dates, liveDate) : liveDate || dates[dates.length - 1];
+    if (!asofPrev && dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const universe = buildUniverse(rows);
     const scanList = of > 1 ? universe.filter((u, i) => i % of === shard) : universe;
@@ -1252,7 +1288,7 @@ function strategy5(shard, of) {
       } catch (err) {
         return;
       }
-      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
+      bars = prepareSignalBars(bars, barMap.get(c.code), signalDate, asofPrev);
       const n = bars.length;
       if (!n) return;
       const last = bars[n - 1];
@@ -1391,8 +1427,8 @@ function strategy5(shard, of) {
   });
 }
 
-function strategy4(shard, of) {
-  return cached(strategyKey("strategy4", shard, of), 1800000, async () => {
+function strategy4(shard, of, asof) {
+  return cached(strategyKey("strategy4", shard, of, asof), 1800000, async () => {
     const stats = await computeStats();
     const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
@@ -1401,8 +1437,9 @@ function strategy4(shard, of) {
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
-    const signalDate = liveDate || dates[dates.length - 1];
-    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
+    const asofPrev = asof === "prev";
+    const signalDate = asofPrev ? prevTradeDate(dates, liveDate) : liveDate || dates[dates.length - 1];
+    if (!asofPrev && dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const universe = buildUniverse(rows);
 
@@ -1424,7 +1461,7 @@ function strategy4(shard, of) {
       } catch (err) {
         return;
       }
-      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
+      bars = prepareSignalBars(bars, barMap.get(c.code), signalDate, asofPrev);
       const n = bars.length;
       if (!n) return;
       const last = bars[n - 1];
@@ -1606,8 +1643,8 @@ function hammerCheck(bar) {
   };
 }
 
-function strategy9(shard, of) {
-  return cached(strategyKey("strategy9", shard, of), 600000, async () => {
+function strategy9(shard, of, asof) {
+  return cached(strategyKey("strategy9", shard, of, asof), 600000, async () => {
     const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
@@ -1615,8 +1652,9 @@ function strategy9(shard, of) {
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
-    const signalDate = liveDate || dates[dates.length - 1];
-    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
+    const asofPrev = asof === "prev";
+    const signalDate = asofPrev ? prevTradeDate(dates, liveDate) : liveDate || dates[dates.length - 1];
+    if (!asofPrev && dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const universe = buildUniverse(rows);
 
@@ -1635,7 +1673,7 @@ function strategy9(shard, of) {
       } catch (err) {
         return;
       }
-      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
+      bars = prepareSignalBars(bars, barMap.get(c.code), signalDate, asofPrev);
       const n = bars.length;
       if (!n) return;
       // 剔除优先：停牌/无当日行情先排除，再判断 K 线长度与形态
@@ -1741,8 +1779,8 @@ function strategy9(shard, of) {
   });
 }
 
-function strategy8(shard, of) {
-  return cached(strategyKey("strategy8", shard, of), 900000, async () => {
+function strategy8(shard, of, asof) {
+  return cached(strategyKey("strategy8", shard, of, asof), 900000, async () => {
     const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
@@ -1750,8 +1788,9 @@ function strategy8(shard, of) {
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
-    const signalDate = liveDate || dates[dates.length - 1];
-    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
+    const asofPrev = asof === "prev";
+    const signalDate = asofPrev ? prevTradeDate(dates, liveDate) : liveDate || dates[dates.length - 1];
+    if (!asofPrev && dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     // A 股 + 北交所全市场；仅剔除 ST/*ST/退市与停牌，不再剔除北交所
     const universe = buildUniverse(rows, { includeBj: true });
@@ -1772,7 +1811,7 @@ function strategy8(shard, of) {
       } catch (err) {
         return;
       }
-      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
+      bars = prepareSignalBars(bars, barMap.get(c.code), signalDate, asofPrev);
       const n = bars.length;
       if (!n) return;
       const last = bars[n - 1];
@@ -1959,8 +1998,8 @@ function strategy8(shard, of) {
   });
 }
 
-function strategy7(shard, of) {
-  return cached(strategyKey("strategy7", shard, of), 900000, async () => {
+function strategy7(shard, of, asof) {
+  return cached(strategyKey("strategy7", shard, of, asof), 900000, async () => {
     const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
     const indexK = await klineFromTencent("000001", 1, "101", 60).catch(() =>
@@ -1968,8 +2007,9 @@ function strategy7(shard, of) {
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
-    const signalDate = liveDate || dates[dates.length - 1];
-    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
+    const asofPrev = asof === "prev";
+    const signalDate = asofPrev ? prevTradeDate(dates, liveDate) : liveDate || dates[dates.length - 1];
+    if (!asofPrev && dates[dates.length - 1] !== signalDate) dates.push(signalDate);
 
     const universe = buildUniverse(rows);
 
@@ -1995,7 +2035,7 @@ function strategy7(shard, of) {
       } catch (err) {
         return;
       }
-      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
+      bars = prepareSignalBars(bars, barMap.get(c.code), signalDate, asofPrev);
       const n = bars.length;
       if (!n) return;
       const last = bars[n - 1];
@@ -2133,8 +2173,8 @@ function strategy7(shard, of) {
   });
 }
 
-function strategy6(shard, of) {
-  return cached(strategyKey("strategy6", shard, of), 900000, async () => {
+function strategy6(shard, of, asof) {
+  return cached(strategyKey("strategy6", shard, of, asof), 900000, async () => {
     const stats = await computeStats();
     const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
@@ -2143,8 +2183,9 @@ function strategy6(shard, of) {
     );
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
-    const signalDate = liveDate || dates[dates.length - 1];
-    if (dates[dates.length - 1] !== signalDate) dates.push(signalDate);
+    const asofPrev = asof === "prev";
+    const signalDate = asofPrev ? prevTradeDate(dates, liveDate) : liveDate || dates[dates.length - 1];
+    if (!asofPrev && dates[dates.length - 1] !== signalDate) dates.push(signalDate);
     const windowDates = dates.slice(-20);
 
     // 先按今日涨幅 >0.5% 前置剔除，减少后续 K 线请求；marketCount 为全市场基数
@@ -2168,7 +2209,7 @@ function strategy6(shard, of) {
       } catch (err) {
         return;
       }
-      bars = appendLiveBar(bars, barMap.get(c.code), signalDate);
+      bars = prepareSignalBars(bars, barMap.get(c.code), signalDate, asofPrev);
       const n = bars.length;
       if (!n) return;
       const last = bars[n - 1];
@@ -2586,10 +2627,11 @@ async function handleApi(req, res, url) {
   const p = url.pathname;
   const ofParam = Math.max(1, Math.min(4, Number(url.searchParams.get("of")) || 1));
   const shardParam = Math.max(0, Math.min(ofParam - 1, Number(url.searchParams.get("shard")) || 0));
+  const asofParam = url.searchParams.get("asof") === "prev" ? "prev" : "";
   if (url.searchParams.get("refresh") === "1") {
     STRATEGY_CACHE_KEYS.forEach((k) => cache.delete(k));
     Array.from(cache.keys()).forEach((k) => {
-      if (/^strategy\d+-\dof\d+$/.test(String(k))) cache.delete(k);
+      if (/^strategy\d+(-\dof\d+)?(-bt)?$/.test(String(k))) cache.delete(k);
     });
     cache.delete("scan");
   }
@@ -2600,20 +2642,24 @@ async function handleApi(req, res, url) {
     else if (p === "/api/market/concepts") data = await handleConcepts();
     else if (p === "/api/market/stats") data = await computeStats().then(stripStats);
     else if (p === "/api/ladder") data = await computeLadder();
-    else if (p === "/api/strategy1") data = await strategy1(shardParam, ofParam);
-    else if (p === "/api/strategy2") data = await strategy2(shardParam, ofParam);
-    else if (p === "/api/strategy3") data = await strategy3(shardParam, ofParam);
-    else if (p === "/api/strategy5") data = await strategy5(shardParam, ofParam);
-    else if (p === "/api/strategy4") data = await strategy4(shardParam, ofParam);
-    else if (p === "/api/strategy6") data = await strategy6(shardParam, ofParam);
-    else if (p === "/api/strategy7") data = await strategy7(shardParam, ofParam);
-    else if (p === "/api/strategy8") data = await strategy8(shardParam, ofParam);
-    else if (p === "/api/strategy9") data = await strategy9(shardParam, ofParam);
+    else if (p === "/api/strategy1") data = await strategy1(shardParam, ofParam, asofParam);
+    else if (p === "/api/strategy2") data = await strategy2(shardParam, ofParam, asofParam);
+    else if (p === "/api/strategy3") data = await strategy3(shardParam, ofParam, asofParam);
+    else if (p === "/api/strategy5") data = await strategy5(shardParam, ofParam, asofParam);
+    else if (p === "/api/strategy4") data = await strategy4(shardParam, ofParam, asofParam);
+    else if (p === "/api/strategy6") data = await strategy6(shardParam, ofParam, asofParam);
+    else if (p === "/api/strategy7") data = await strategy7(shardParam, ofParam, asofParam);
+    else if (p === "/api/strategy8") data = await strategy8(shardParam, ofParam, asofParam);
+    else if (p === "/api/strategy9") data = await strategy9(shardParam, ofParam, asofParam);
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };
     } else {
       return sendJSON(res, 404, { ok: false, error: "接口不存在" });
+    }
+    if (asofParam && data && Array.isArray(data.hits)) {
+      attachBacktestReturns(data.hits, snapshotRows(await scanMarket()));
+      data.backtest = true;
     }
     sendJSON(res, 200, { ok: true, data });
   } catch (err) {
