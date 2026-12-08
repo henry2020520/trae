@@ -37,8 +37,7 @@
     { key: "stats", every: 60000, run: loadStats },
     { key: "sectors", every: 60000, run: loadSectors },
     { key: "concepts", every: 60000, run: loadConcepts },
-    { key: "ladder", every: 90000, run: loadLadder },
-    { key: "strategy", every: 120000, run: loadStrategy1 }
+    { key: "ladder", every: 90000, run: loadLadder }
   ];
 
   /* ---------------- 基础工具 ---------------- */
@@ -131,11 +130,18 @@
   }
 
   function getSharded(path, of) {
-    var reqs = [];
+    // 分片也逐个拉取（先 shard0 再 shard1），避免同时向服务端发重型请求
+    var chain = Promise.resolve();
+    var res = [];
     for (var i = 0; i < of; i += 1) {
-      reqs.push(getJSON(apiPath(path + (path.indexOf("?") >= 0 ? "&" : "?") + "shard=" + i + "&of=" + of), 150000));
+      chain = chain.then((function (idx) {
+        return function () {
+          var url = apiPath(path + (path.indexOf("?") >= 0 ? "&" : "?") + "shard=" + idx + "&of=" + of);
+          return getJSON(url, 150000).then(function (d) { res[idx] = d; });
+        };
+      })(i));
     }
-    return Promise.all(reqs).then(function (res) {
+    return chain.then(function () {
       var base = res[0] || {};
       var hits = [];
       var universe = 0;
@@ -1155,15 +1161,6 @@
       $("s8Panel").hidden = key !== "s8";
       $("s9Panel").hidden = key !== "s9";
       $("s10Panel").hidden = key !== "s10";
-      if (key === "s2" && !state.strategy2) loadStrategy2();
-      if (key === "s3" && !state.strategy3) loadStrategy3();
-      if (key === "s4" && !state.strategy4) loadStrategy4();
-      if (key === "s5" && !state.strategy5) loadStrategy5();
-      if (key === "s6" && !state.strategy6) loadStrategy6();
-      if (key === "s7" && !state.strategy7) loadStrategy7();
-      if (key === "s8" && !state.strategy8) loadStrategy8();
-      if (key === "s9" && !state.strategy9) loadStrategy9();
-      if (key === "s10" && !state.strategy10) loadStrategy10();
     });
 
     $("s1Panel").addEventListener("click", function (e) {
@@ -1262,6 +1259,30 @@
     });
   }
 
+  var STRATEGY_LOADERS = [
+    null, loadStrategy1, loadStrategy2, loadStrategy3, loadStrategy4, loadStrategy5,
+    loadStrategy6, loadStrategy7, loadStrategy8, loadStrategy9, loadStrategy10
+  ];
+  var strategyLoadToken = 0;
+
+  // 10 大战法按序号依次拉取：拉完一个再拉下一个，避免并发导致数据不准
+  function loadAllStrategies(force) {
+    var token = ++strategyLoadToken;
+    var seq = Promise.resolve();
+    for (var n = 1; n <= 10; n += 1) {
+      seq = seq.then((function (i) {
+        return function () {
+          if (token !== strategyLoadToken) return null;
+          if (!force && i > 1 && state["strategy" + i]) return null;
+          return STRATEGY_LOADERS[i]();
+        };
+      })(n));
+    }
+    return seq.finally(function () {
+      if (token === strategyLoadToken) state.forceRefresh = false;
+    });
+  }
+
   function refreshAll(force) {
     state.forceRefresh = !!force;
     loadIndices();
@@ -1269,17 +1290,7 @@
     loadSectors();
     loadConcepts();
     loadLadder();
-    loadStrategy1();
-    if (state.strategy2) loadStrategy2();
-    if (state.strategy3) loadStrategy3();
-    if (state.strategy5) loadStrategy5();
-    if (state.strategy4) loadStrategy4();
-    if (state.strategy6) loadStrategy6();
-    if (state.strategy7) loadStrategy7();
-    if (state.strategy8) loadStrategy8();
-    if (state.strategy9) loadStrategy9();
-    if (state.strategy10) loadStrategy10();
-    state.forceRefresh = false;
+    loadAllStrategies(!!force);
   }
 
   /* ---------------- 交易日 14:40 自动刷新 ---------------- */

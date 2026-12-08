@@ -260,29 +260,89 @@ async function fetchRankPage(page) {
   return rows;
 }
 
+async function fetchEmRankPage(page) {
+  const url =
+    "https://push2.eastmoney.com/api/qt/clist/get?pn=" + page + "&pz=100&po=1&np=1&fltt=2&invt=2" +
+    "&fid=f3&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23" +
+    "&fields=f2,f3,f4,f5,f6,f8,f12,f13,f14,f15,f16,f17,f18";
+  const buf = await fetchBuffer(url, 12000, { referer: "https://quote.eastmoney.com/" });
+  const json = JSON.parse(buf.toString("utf8"));
+  const list = (json && json.data && json.data.diff) || null;
+  if (!list) throw new Error("全市场数据异常");
+  const rows = Array.isArray(list) ? list : Object.values(list);
+  return rows.map((r) => {
+    const code = String(r.f12 || "");
+    const mk = Number(r.f13) === 1 ? "sh" : "sz";
+    const vol = toNum(r.f5);
+    return {
+      symbol: mk + code,
+      code,
+      name: r.f14,
+      trade: toNum(r.f2),
+      pricechange: toNum(r.f4),
+      changepercent: toNum(r.f3),
+      open: toNum(r.f17),
+      high: toNum(r.f15),
+      low: toNum(r.f16),
+      settlement: toNum(r.f18),
+      volume: vol == null ? null : vol * 100,
+      amount: toNum(r.f6),
+      turnoverratio: toNum(r.f8)
+    };
+  });
+}
+
+async function scanSinaAll() {
+  const BATCH = 8;
+  let all = [];
+  for (let start = 1; start <= 60; start += BATCH) {
+    const pages = [];
+    for (let p = start; p < start + BATCH && p <= 60; p += 1) pages.push(p);
+    const results = await Promise.all(pages.map((p) => fetchRankPage(p).catch(() => null)));
+    let empty = 0;
+    results.forEach((rows) => {
+      if (!rows || !rows.length) {
+        empty += 1;
+        return;
+      }
+      all = all.concat(rows);
+    });
+    if (empty === pages.length) break;
+    if (all.length >= 6200) break;
+  }
+  return all;
+}
+
+async function scanEmAll() {
+  const BATCH = 6;
+  let all = [];
+  for (let start = 1; start <= 60; start += BATCH) {
+    const pages = [];
+    for (let p = start; p < start + BATCH && p <= 60; p += 1) pages.push(p);
+    const results = await Promise.all(pages.map((p) => fetchEmRankPage(p).catch(() => null)));
+    let empty = 0;
+    results.forEach((rows) => {
+      if (!rows || !rows.length) {
+        empty += 1;
+        return;
+      }
+      all = all.concat(rows);
+    });
+    if (empty === pages.length) break;
+    if (all.length >= 6200) break;
+  }
+  return all;
+}
+
 function scanMarket() {
   return cached("scan", 120000, async () => {
-    const BATCH = 8;
-    let all = [];
-    for (let start = 1; start <= 60; start += BATCH) {
-      const pages = [];
-      for (let p = start; p < start + BATCH && p <= 60; p += 1) pages.push(p);
-      const results = await Promise.all(pages.map((p) => fetchRankPage(p).catch(() => null)));
-      let empty = 0;
-      results.forEach((rows) => {
-        if (!rows || !rows.length) {
-          empty += 1;
-          return;
-        }
-        all = all.concat(rows);
-      });
-      if (empty === pages.length) break;
-      if (all.length >= 6200) break;
-    }
+    let all = await scanSinaAll().catch(() => []);
+    if (all.length < 1000) all = await scanEmAll().catch(() => []);
     if (all.length < 1000) throw new Error("全市场数据获取失败");
     return all;
   });
 }
+
 
 async function fetchSina5(symbol) {
   const url =
@@ -725,9 +785,7 @@ function strategy1(shard, of, asof) {
     });
     const snapshotValid = liveRows > 100;
 
-    const indexK = await klineFromTencent("000001", 1, "101", 25).catch(() =>
-      klineFromSina("000001", 1, "101", 25)
-    );
+    const indexK = await klineFromTencent("000001", 1, "101", 25);
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     if (liveDate && dates[dates.length - 1] !== liveDate) dates.push(liveDate);
@@ -903,9 +961,7 @@ function strategy2(shard, of, asof) {
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
 
-    const indexK = await klineFromTencent("000001", 1, "101", 35).catch(() =>
-      klineFromSina("000001", 1, "101", 35)
-    );
+    const indexK = await klineFromTencent("000001", 1, "101", 35);
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     const asofPrev = asof === "prev";
@@ -1091,9 +1147,7 @@ function strategy3(shard, of, asof) {
     const stats = await computeStats();
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
-    const indexK = await klineFromTencent("000001", 1, "101", 35).catch(() =>
-      klineFromSina("000001", 1, "101", 35)
-    );
+    const indexK = await klineFromTencent("000001", 1, "101", 35);
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     const asofPrev = asof === "prev";
@@ -1259,9 +1313,7 @@ function strategy5(shard, of, asof) {
     const stats = await computeStats();
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
-    const indexK = await klineFromTencent("000001", 1, "101", 12).catch(() =>
-      klineFromSina("000001", 1, "101", 12)
-    );
+    const indexK = await klineFromTencent("000001", 1, "101", 12);
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     const asofPrev = asof === "prev";
@@ -1432,9 +1484,7 @@ function strategy4(shard, of, asof) {
     const stats = await computeStats();
     const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
-    const indexK = await klineFromTencent("000001", 1, "101", 12).catch(() =>
-      klineFromSina("000001", 1, "101", 12)
-    );
+    const indexK = await klineFromTencent("000001", 1, "101", 12);
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     const asofPrev = asof === "prev";
@@ -1647,9 +1697,7 @@ function strategy9(shard, of, asof) {
   return cached(strategyKey("strategy9", shard, of, asof), 600000, async () => {
     const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
-    const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
-      klineFromSina("000001", 1, "101", 30)
-    );
+    const indexK = await klineFromTencent("000001", 1, "101", 30);
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     const asofPrev = asof === "prev";
@@ -1783,9 +1831,7 @@ function strategy8(shard, of, asof) {
   return cached(strategyKey("strategy8", shard, of, asof), 900000, async () => {
     const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
-    const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
-      klineFromSina("000001", 1, "101", 30)
-    );
+    const indexK = await klineFromTencent("000001", 1, "101", 30);
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     const asofPrev = asof === "prev";
@@ -2002,9 +2048,7 @@ function strategy7(shard, of, asof) {
   return cached(strategyKey("strategy7", shard, of, asof), 900000, async () => {
     const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
-    const indexK = await klineFromTencent("000001", 1, "101", 60).catch(() =>
-      klineFromSina("000001", 1, "101", 60)
-    );
+    const indexK = await klineFromTencent("000001", 1, "101", 60);
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     const asofPrev = asof === "prev";
@@ -2178,9 +2222,7 @@ function strategy6(shard, of, asof) {
     const stats = await computeStats();
     const rows = shardRows(await scanMarket(), shard, of);
     const barMap = snapshotRows(rows);
-    const indexK = await klineFromTencent("000001", 1, "101", 30).catch(() =>
-      klineFromSina("000001", 1, "101", 30)
-    );
+    const indexK = await klineFromTencent("000001", 1, "101", 30);
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     const asofPrev = asof === "prev";
@@ -2296,9 +2338,7 @@ function strategy10(shard, of, asof) {
   return cached(shardKey, 1800000, async () => {
     const rows = await scanMarket();
     const barMap = snapshotRows(rows);
-    const indexK = await klineFromTencent("000001", 1, "101", 25).catch(() =>
-      klineFromSina("000001", 1, "101", 25)
-    );
+    const indexK = await klineFromTencent("000001", 1, "101", 25);
     const dates = parseBars(indexK.klines).map((b) => b.date);
     const liveDate = await liveTradeDate();
     if (liveDate && dates[dates.length - 1] !== liveDate) dates.push(liveDate);
@@ -2599,99 +2639,15 @@ async function klineFromTencent(code, market, klt, lmt) {
   throw lastErr || new Error("K线数据为空");
 }
 
-async function klineFromThs(code, market, klt, lmt) {
-  if (klt !== "101") throw new Error("备用源仅支持日K");
-  if (market === 2) throw new Error("备用源不支持北交所");
-  const year = Number(shanghaiNow().date.slice(0, 4));
-  const fetchYear = async (y) => {
-    const url = `https://d.10jqka.com.cn/v6/line/hs_${code}/01/${y}.js`;
-    const text = (await fetchBuffer(url, 9000, { referer: "http://stockpage.10jqka.com.cn/" })).toString("utf8");
-    const start = text.indexOf("(");
-    const end = text.lastIndexOf(")");
-    if (start < 0 || end <= start) throw new Error("K线数据为空");
-    const json = JSON.parse(text.slice(start + 1, end));
-    const rows = String((json && json.data) || "").split(";").filter(Boolean);
-    return {
-      name: (json && json.name) || "",
-      rows: rows.map((line) => {
-        const p = line.split(",");
-        const vol = toNum(p[5]);
-        return [p[0], p[1], p[4], p[2], p[3], vol == null ? 0 : vol / 100];
-      })
-    };
-  };
-  let cur = await fetchYear(year);
-  let rows = cur.rows;
-  if (rows.length < lmt) {
-    try {
-      const prev = await fetchYear(year - 1);
-      rows = prev.rows.concat(rows);
-      if (!cur.name) cur = prev;
-    } catch (err) {
-      /* 上一年数据缺失时沿用当年 */
-    }
-  }
-  const mapped = rows.map((p) => [
-    String(p[0]).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"),
-    p[1],
-    p[2],
-    p[3],
-    p[4],
-    p[5]
-  ]);
-  if (!mapped.length) throw new Error("K线数据为空");
-  return normalizeKline(mapped, cur.name);
-}
-
 async function klineQfq(code, market, klt, lmt) {
-  try {
-    return await klineFromTencent(code, market, klt, lmt);
-  } catch (err) {
-    return klineFromThs(code, market, klt, lmt);
-  }
-}
-
-async function klineFromSina(code, market, klt, lmt) {
-  if (klt === "103") throw new Error("月K备用源不可用");
-  const symbol = `${PREFIX[market]}${code}`;
-  const scale = klt === "102" ? 1200 : 240;
-  const url =
-    "https://quotes.sina.cn/cn/api/jsonp_v2.php/x/CN_MarketDataService.getKLineData" +
-    `?symbol=${symbol}&scale=${scale}&ma=no&datalen=${lmt}`;
-  const buf = await fetchBuffer(url, 9000, { referer: "https://finance.sina.com.cn/" });
-  const text = buf.toString("utf8");
-  const start = text.indexOf("[");
-  const end = text.lastIndexOf("]");
-  if (start < 0 || end <= start) throw new Error("K线数据为空");
-  const rows = JSON.parse(text.slice(start, end + 1));
-  const mapped = rows.map((r) => [
-    r.day,
-    r.open,
-    r.close,
-    r.high,
-    r.low,
-    toNum(r.volume) == null ? 0 : toNum(r.volume) / 100
-  ]);
-  if (!mapped.length) throw new Error("K线数据为空");
-  return normalizeKline(mapped, "");
+  return klineFromTencent(code, market, klt, lmt);
 }
 
 function handleKline(code, market, period, limit) {
   const klt = ["101", "102", "103"].includes(String(period)) ? String(period) : "101";
   const lmt = Math.min(Math.max(Number(limit) || 180, 30), 300);
   return cached(`kline:${market}.${code}:${klt}:${lmt}`, 30000, async () => {
-    try {
-      const primary = await klineFromTencent(code, market, klt, lmt);
-      if (primary.klines.length >= 10 || lmt < 30) return primary;
-      try {
-        const fallback = await klineFromSina(code, market, klt, lmt);
-        return fallback.klines.length > primary.klines.length ? fallback : primary;
-      } catch (err) {
-        return primary;
-      }
-    } catch (err) {
-      return klineFromSina(code, market, klt, lmt);
-    }
+    return klineFromTencent(code, market, klt, lmt);
   });
 }
 
