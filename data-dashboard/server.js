@@ -260,12 +260,42 @@ async function fetchRankPage(page) {
   return rows;
 }
 
+const EM_HOSTS = [
+  "https://push2.eastmoney.com",
+  "https://push2delay.eastmoney.com",
+  "https://82.push2.eastmoney.com",
+  "https://91.push2.eastmoney.com",
+  "https://17.push2.eastmoney.com"
+];
+let emHost = null;
+
+async function emGet(path) {
+  if (emHost) {
+    try {
+      return await fetchBuffer(emHost + path, 10000, { referer: "https://quote.eastmoney.com/" });
+    } catch (err) {
+      emHost = null;
+    }
+  }
+  for (const host of EM_HOSTS) {
+    try {
+      const buf = await fetchBuffer(host + path, 10000, { referer: "https://quote.eastmoney.com/" });
+      emHost = host;
+      return buf;
+    } catch (err) {
+      // try next host
+    }
+  }
+  throw new Error("东财行情不可用");
+}
+
 async function fetchEmRankPage(page) {
-  const url =
-    "https://push2.eastmoney.com/api/qt/clist/get?pn=" + page + "&pz=100&po=1&np=1&fltt=2&invt=2" +
-    "&fid=f3&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23" +
+  const path =
+    "/api/qt/clist/get?pn=" + page + "&pz=100&po=1&np=1&fltt=2&invt=2" +
+    "&ut=b2884a393a59ad64002292a3e90d46a5&fid=f3" +
+    "&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23" +
     "&fields=f2,f3,f4,f5,f6,f8,f12,f13,f14,f15,f16,f17,f18";
-  const buf = await fetchBuffer(url, 12000, { referer: "https://quote.eastmoney.com/" });
+  const buf = await emGet(path);
   const json = JSON.parse(buf.toString("utf8"));
   const list = (json && json.data && json.data.diff) || null;
   if (!list) throw new Error("全市场数据异常");
@@ -293,42 +323,48 @@ async function fetchEmRankPage(page) {
 }
 
 async function scanSinaAll() {
-  const BATCH = 8;
   let all = [];
-  for (let start = 1; start <= 60; start += BATCH) {
-    const pages = [];
-    for (let p = start; p < start + BATCH && p <= 60; p += 1) pages.push(p);
-    const results = await Promise.all(pages.map((p) => fetchRankPage(p).catch(() => null)));
-    let empty = 0;
-    results.forEach((rows) => {
-      if (!rows || !rows.length) {
-        empty += 1;
-        return;
+  let emptyStreak = 0;
+  for (let p = 1; p <= 60; p += 1) {
+    let rows = null;
+    for (let attempt = 0; attempt < 2 && !rows; attempt += 1) {
+      try {
+        rows = await fetchRankPage(p);
+      } catch (err) {
+        await new Promise((r) => setTimeout(r, 150));
       }
-      all = all.concat(rows);
-    });
-    if (empty === pages.length) break;
+    }
+    if (!rows || !rows.length) {
+      emptyStreak += 1;
+      if (emptyStreak >= 3) break;
+      continue;
+    }
+    emptyStreak = 0;
+    all = all.concat(rows);
     if (all.length >= 6200) break;
   }
   return all;
 }
 
 async function scanEmAll() {
-  const BATCH = 6;
   let all = [];
-  for (let start = 1; start <= 60; start += BATCH) {
-    const pages = [];
-    for (let p = start; p < start + BATCH && p <= 60; p += 1) pages.push(p);
-    const results = await Promise.all(pages.map((p) => fetchEmRankPage(p).catch(() => null)));
-    let empty = 0;
-    results.forEach((rows) => {
-      if (!rows || !rows.length) {
-        empty += 1;
-        return;
+  let emptyStreak = 0;
+  for (let p = 1; p <= 60; p += 1) {
+    let rows = null;
+    for (let attempt = 0; attempt < 2 && !rows; attempt += 1) {
+      try {
+        rows = await fetchEmRankPage(p);
+      } catch (err) {
+        await new Promise((r) => setTimeout(r, 150));
       }
-      all = all.concat(rows);
-    });
-    if (empty === pages.length) break;
+    }
+    if (!rows || !rows.length) {
+      emptyStreak += 1;
+      if (emptyStreak >= 3) break;
+      continue;
+    }
+    emptyStreak = 0;
+    all = all.concat(rows);
     if (all.length >= 6200) break;
   }
   return all;
@@ -336,8 +372,8 @@ async function scanEmAll() {
 
 function scanMarket() {
   return cached("scan", 120000, async () => {
-    let all = await scanSinaAll().catch(() => []);
-    if (all.length < 1000) all = await scanEmAll().catch(() => []);
+    let all = await scanEmAll().catch(() => []);
+    if (all.length < 1000) all = await scanSinaAll().catch(() => []);
     if (all.length < 1000) throw new Error("全市场数据获取失败");
     return all;
   });
@@ -2465,6 +2501,167 @@ function strategy10(shard, of, asof) {
   });
 }
 
+/* ---------------- 战法11：单涨停巨量分歧反包 ---------------- */
+function emaSeries(values, period) {
+  const k = 2 / (period + 1);
+  const out = [];
+  let prev = null;
+  for (let i = 0; i < values.length; i += 1) {
+    const v = values[i];
+    prev = prev == null ? v : v * k + prev * (1 - k);
+    out.push(prev);
+  }
+  return out;
+}
+
+function strategy11(shard, of, asof) {
+  shard = shard || 0;
+  of = of || 1;
+  const shardKey = (of > 1 ? "strategy11-" + shard + "of" + of : "strategy11") + (asof === "prev" ? "-bt" : "");
+  return cached(shardKey, 1800000, async () => {
+    const rows = await scanMarket();
+    const barMap = snapshotRows(rows);
+    const indexK = await klineFromTencent("000001", 1, "101", 25);
+    const dates = parseBars(indexK.klines).map((b) => b.date);
+    const liveDate = await liveTradeDate();
+    if (liveDate && dates[dates.length - 1] !== liveDate) dates.push(liveDate);
+    const asofPrev = asof === "prev";
+    const signalDate = asofPrev ? prevTradeDate(dates, liveDate) : dates[dates.length - 1];
+
+    // 扫描池：沪深主板 60/00，剔除 ST/退市/创业板/科创板/北交所
+    const universe = buildUniverse(rows).filter((u) => /^(60|00)/.test(u.code));
+    if (!universe.length) throw new Error("行情数据暂不可用，请稍后重试");
+    const scanList = of > 1 ? universe.filter((u, i) => i % of === shard) : universe;
+
+    const hits = [];
+    const reasonStats = {};
+    const bump = (key) => {
+      reasonStats[key] = (reasonStats[key] || 0) + 1;
+    };
+    const isLimitUp = (bars, i) => {
+      const prev = bars[i - 1] && bars[i - 1].close;
+      const close = bars[i] && bars[i].close;
+      if (!(prev > 0) || !(close > 0)) return false;
+      const limit = Math.round(prev * 1.1 * 100) / 100;
+      return close >= limit - 0.001;
+    };
+
+    await mapLimit(scanList, 14, async (c) => {
+      let bars;
+      try {
+        const data = await klineQfq(c.code, c.market, "101", 120);
+        bars = parseBars(data.klines);
+      } catch (err) {
+        return;
+      }
+      bars = prepareSignalBars(bars, barMap.get(c.code), signalDate, asofPrev);
+      if (bars.length < 40) {
+        bump("K线不足40根");
+        return;
+      }
+      const n = bars.length;
+      const iD = n - 1;
+      const iD1 = n - 2;
+      const iD2 = n - 3;
+      const iD3 = n - 4;
+      const iD4 = n - 5;
+      if (bars[iD].date !== signalDate) {
+        bump("停牌/无最新行情");
+        return;
+      }
+      const closes = bars.map((b) => b.close);
+      const ema10 = emaSeries(closes, 10);
+      const ema20 = emaSeries(closes, 20);
+      const dif = closes.map((_, i) => ema10[i] - ema20[i]);
+      const dea = emaSeries(dif, 8);
+      const hist = dif.map((v, i) => (v - dea[i]) * 2);
+
+      // R1 D-4：DIF > DEA 且 MACD 柱 > 0（翻红）
+      if (!(dif[iD4] > dea[iD4] && hist[iD4] > 0)) {
+        bump("R1 D-4未翻红");
+        return;
+      }
+      const v4 = bars[iD4].volume;
+      if (!(v4 > 0)) {
+        bump("D-4无成交量");
+        return;
+      }
+      // R2 D-3：收盘涨停 且 量能 ≥1.5×D-4
+      if (!isLimitUp(bars, iD3)) {
+        bump("R2 D-3未涨停");
+        return;
+      }
+      if (!(bars[iD3].volume >= v4 * 1.5)) {
+        bump("R2 D-3量不足1.5倍");
+        return;
+      }
+      // R3 D-2：十字星（实体≤25%振幅、振幅≥2%、上下影线均存在）且量能≥4×D-4
+      const b2 = bars[iD2];
+      const range = b2.high - b2.low;
+      const body = Math.abs(b2.close - b2.open);
+      const upper = b2.high - Math.max(b2.open, b2.close);
+      const lower = Math.min(b2.open, b2.close) - b2.low;
+      const amp = b2.open > 0 ? (range / bars[iD2 - 1].close) * 100 : 0;
+      if (!(range > 0) || body / range > 0.25 || amp < 2 || !(upper > 0) || !(lower > 0)) {
+        bump("R3 D-2非十字星");
+        return;
+      }
+      if (!(b2.volume >= v4 * 4)) {
+        bump("R3 D-2量不足4倍");
+        return;
+      }
+      // R4 D-1：跌幅 >7% 且 量能 ≥3×D-4
+      const b1 = bars[iD1];
+      const d1Pct = (b1.close / bars[iD1 - 1].close - 1) * 100;
+      if (!(d1Pct < -7)) {
+        bump("R4 D-1跌幅不足7%");
+        return;
+      }
+      if (!(b1.volume >= v4 * 3)) {
+        bump("R4 D-1量不足3倍");
+        return;
+      }
+      // R5 D：收盘涨停 且 收盘价 > D-2 收盘价
+      if (!isLimitUp(bars, iD)) {
+        bump("R5 D未涨停");
+        return;
+      }
+      if (!(bars[iD].close > b2.close)) {
+        bump("R5 收盘未高于D-2收盘");
+        return;
+      }
+      hits.push({
+        code: c.code,
+        name: c.name,
+        market: c.market,
+        close: bars[iD].close,
+        pct: (bars[iD].close / bars[iD1].close - 1) * 100,
+        d4Date: bars[iD4].date,
+        d3Date: bars[iD3].date,
+        d2Date: bars[iD2].date,
+        d1Date: bars[iD1].date,
+        d1Pct,
+        d2Close: b2.close,
+        rD3: bars[iD3].volume / v4,
+        rD2: b2.volume / v4,
+        rD1: b1.volume / v4,
+        rD: bars[iD].volume / v4,
+        bodyRatio: (body / range) * 100,
+        macdHist: hist[iD4]
+      });
+    });
+
+    hits.sort((a, b) => b.rD - a.rD);
+    return {
+      signalDate,
+      universe: universe.length,
+      hits: hits.slice(0, 200),
+      reasonStats,
+      diagnostics: []
+    };
+  });
+}
+
 function stripStats(stats) {  const copy = Object.assign({}, stats);
   delete copy.limitUps;
   return copy;
@@ -2713,7 +2910,7 @@ function serveStatic(req, res, pathname) {
 /* ---------------- 路由 ---------------- */
 const STRATEGY_CACHE_KEYS = [
   "strategy1", "strategy2", "strategy3", "strategy5", "strategy4",
-  "strategy6", "strategy7", "strategy8", "strategy9", "strategy10"
+  "strategy6", "strategy7", "strategy8", "strategy9", "strategy10", "strategy11"
 ];
 
 async function handleApi(req, res, url) {
@@ -2745,6 +2942,7 @@ async function handleApi(req, res, url) {
     else if (p === "/api/strategy8") data = await strategy8(shardParam, ofParam, asofParam);
     else if (p === "/api/strategy9") data = await strategy9(shardParam, ofParam, asofParam);
     else if (p === "/api/strategy10") data = await strategy10(shardParam, ofParam, asofParam);
+    else if (p === "/api/strategy11") data = await strategy11(shardParam, ofParam, asofParam);
     else if (p === "/api/rank") data = await handleRank(url.searchParams.get("type") || "gainers");
     else if (p === "/api/health") {
       data = { status: "ok", time: new Date().toISOString(), cached: cache.size };

@@ -224,6 +224,7 @@
         <button data-strategy="s8">战法8 · 倒锤/背离首金</button>
         <button data-strategy="s9">战法9 · 雷神之锤</button>
         <button data-strategy="s10">战法10 · 双涨停巨量分歧十字星</button>
+        <button data-strategy="s11">战法11 · 单涨停巨量分歧反包</button>
       </div>
 
       <div id="s1Panel">
@@ -588,6 +589,44 @@
       </article>
     </div>
 
+    <div id="s11Panel" hidden>
+      <article class="panel">
+        <div class="table-toolbar">
+          <span class="muted" id="s11Meta">加载中…</span>
+          <span class="muted" id="s11Scope">--</span>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="col-idx">#</th>
+                <th>代码</th>
+                <th>名称</th>
+                <th class="num">收盘价</th>
+                <th class="num">今日涨幅</th>
+                <th>D-4 日期</th>
+                <th>D-3 涨停日</th>
+                <th>D-2 十字星日</th>
+                <th>D-1 大跌日</th>
+                <th class="num">D-1 跌幅</th>
+                <th class="num">D-3量/D-4量</th>
+                <th class="num">D-2量/D-4量</th>
+                <th class="num">D-1量/D-4量</th>
+                <th class="num">今日量/D-4量</th>
+                <th class="num">实体/振幅</th>
+                <th class="num">D-4 MACD柱</th>
+              </tr>
+            </thead>
+            <tbody id="s11Body">
+              <tr><td colspan="16" class="table-empty">加载中…（按序号排队拉取）</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="s1-extra" id="s11Extra" hidden></div>
+        <p class="breadth-note" id="s11Note">单涨停巨量分歧反包（D=最新交易日）：扫描池沪深主板（60/00），剔除 ST/退市、创业板 300/301、科创板 688、北交所；腾讯前复权日 K。MACD(10,20,8)：DIF=EMA10−EMA20，DEA=EMA8(DIF)，柱=(DIF−DEA)×2。R1 D-4：DIF>DEA 且 柱>0；R2 D-3：收盘涨停且量 ≥1.5×D-4；R3 D-2：十字星（实体≤25%振幅、振幅≥2%、上下影线均存在）且量 ≥4×D-4；R4 D-1：跌幅>7% 且量 ≥3×D-4；R5 D：收盘涨停且收盘价 > D-2 收盘价。量能单位手，量比=当日量÷D-4量；涨停判定=前收×1.1 四舍五入到分，收盘 ≥ 涨停价−0.001 元。</p>
+      </article>
+    </div>
+
     <section class="section" id="about">
       <div class="section-head">
         <div>
@@ -611,6 +650,7 @@
           <li><b>战法8 口径（RSI 背离 / 倒锤）：</b>全市场扫描（A 股 + 北交所，剔除 ST/*ST/退市、停牌），价格前复权（qfq，收盘后运行）。MACD 金叉日 ≥ 新低日、5/20 金叉日 ≥ MACD 金叉日、5/20 金叉距今日 ≤5 日，否则剔除；MA5&gt;MA20 且 DIF&gt;DEA。纯 RSI 背离：新低日成立 + 次日确认，不要求倒锤，两低点 RSI5 均 &lt;50 且新低日 RSI5 高于前低。倒锤：近 20 日内任一天，RSI5 &lt;15。量能：新低日、倒锤日量 ≥ 前一日 1.45 倍。窗口：倒锤在近 20 日内任一天，新低在近 45 日内任一天。</li>
           <li><b>战法9 雷神之锤：</b>倒垂线日必须真跌 ≥6.5%（收盘价定稿、不做绝对值），确认日必须真涨 >3%；规则1 用 T-2 形态 + T-1 确认，规则2 用 T-1 形态 + 今日确认（且要求倒垂线前一个交易日真跌 ≥2%），两套只差一天。全市场扫描（剔除 ST/*ST、北交所、停牌），价格前复权（腾讯日 K，qfq）。</li>
           <li><b>战法10 双涨停巨量分歧十字星：</b>T-2、T-1 连续两日收盘涨停（前复权收盘=涨停价，容差 max(0.0012, 0.005/涨停价)）；T-1 量 ≥ T-2 量×4；T 日收十字星（实体÷振幅 ≤25%）、上影线 > 下影线、收盘 < T-1 收盘且跌幅 ≤5%、T 量 ≥ T-2 量×7、T 最低价 > T-1 开盘价。成交量按手比较；先剔除 ST/*ST/退市、北交所、停牌；K 线前复权。</li>
+          <li><b>战法11 单涨停巨量分歧反包：</b>扫描池沪深主板（60/00），剔除 ST/退市、创业板 300/301、科创板 688、北交所。MACD(10,20,8)：DIF=EMA10−EMA20，DEA=EMA8(DIF)，柱=(DIF−DEA)×2。R1 D-4 翻红（DIF>DEA 且柱>0）；R2 D-3 收盘涨停且量 ≥1.5×D-4；R3 D-2 十字星（实体≤25%振幅、振幅≥2%、上下影线均存在）且量 ≥4×D-4；R4 D-1 跌幅>7% 且量 ≥3×D-4；R5 D 收盘涨停且收盘价 > D-2 收盘价。量能单位手，量比=当日量÷D-4量；涨停=前收×1.1 四舍五入到分，收盘 ≥ 涨停价−0.001。腾讯前复权日 K。</li>
           <li><b>战法7/8/9 扫描范围：</b>与战法5/6 一致，全市场扫描（沪深 A 股 5000+ 只，仅剔除 ST/*ST、北交所、停牌），不依赖涨停池或板块限制；面板“全市场 N 只”即剔除后的扫描基数，命中少是条件严格所致，不是池子被截断。</li>
           <li><b>主力净流入口径：</b>东财「主力净流入」（超大单+大单）沪市与深市合计，约 1 分钟刷新一次；成交额为两市成交额合计。</li>
           <li><b>成交额对比：</b>交易时段内与上一交易日同一时刻的累计成交额比较；收盘后与上一交易日全天成交额比较。</li>

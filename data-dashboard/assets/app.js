@@ -17,6 +17,7 @@
     strategy8: null,
     strategy9: null,
     strategy10: null,
+    strategy11: null,
     s2Days: "desc",
     s3Days: "desc",
     s1BaseDir: "asc",
@@ -1080,6 +1081,52 @@
     }
   }
 
+  /* ---------------- 战法11 单涨停巨量分歧反包 ---------------- */
+  function loadStrategy11() {
+    $("s11Meta").textContent = "全市场扫描中…";
+    return guard("strategy11", function () {
+      return getSharded("/api/strategy11", 2).then(function (data) {
+        state.strategy11 = data;
+        renderStrategy11();
+        touchUpdated();
+      });
+    });
+  }
+
+  function renderStrategy11() {
+    var data = state.strategy11;
+    if (!data || !$("s11Body")) return;
+    var hits = data.hits || [];
+    $("s11Meta").textContent = "信号日 " + (data.signalDate || "--") + " · 命中 " + hits.length + " 只";
+    $("s11Scope").textContent = "沪深主板 " + data.universe + " 只（剔除 ST/创业板/科创板/北交所）· 五段结构";
+
+    var body = $("s11Body");
+    if (!hits.length) {
+      body.innerHTML = '<tr><td colspan="16" class="table-empty">今日无符合形态的单涨停巨量分歧反包</td></tr>';
+    } else {
+      body.innerHTML = hits.map(function (h, i) {
+        return "<tr>" +
+          '<td class="col-idx">' + (i + 1) + "</td>" +
+          "<td>" + esc(h.code) + "</td>" +
+          '<td class="stock-name">' + esc(h.name) + "</td>" +
+          '<td class="num">' + fmtPrice(h.close) + "</td>" +
+          '<td class="num ' + chgClass(h.pct) + '">' + fmtPct(h.pct) + "</td>" +
+          "<td>" + esc(h.d4Date || "--") + "</td>" +
+          "<td>" + esc(h.d3Date || "--") + "</td>" +
+          "<td>" + esc(h.d2Date || "--") + "</td>" +
+          "<td>" + esc(h.d1Date || "--") + "</td>" +
+          '<td class="num ' + chgClass(h.d1Pct) + '">' + fmtPct(h.d1Pct) + "</td>" +
+          '<td class="num">' + (num(h.rD3) || 0).toFixed(2) + "×</td>" +
+          '<td class="num">' + (num(h.rD2) || 0).toFixed(2) + "×</td>" +
+          '<td class="num">' + (num(h.rD1) || 0).toFixed(2) + "×</td>" +
+          '<td class="num">' + (num(h.rD) || 0).toFixed(2) + "×</td>" +
+          '<td class="num">' + (num(h.bodyRatio) || 0).toFixed(0) + "%</td>" +
+          '<td class="num">' + (num(h.macdHist) || 0).toFixed(3) + "</td>" +
+          "</tr>";
+      }).join("");
+    }
+  }
+
   /* ---------------- 时间与状态 ---------------- */
   function touchUpdated() {
     var now = shanghaiNow();
@@ -1161,6 +1208,7 @@
       $("s8Panel").hidden = key !== "s8";
       $("s9Panel").hidden = key !== "s9";
       $("s10Panel").hidden = key !== "s10";
+      $("s11Panel").hidden = key !== "s11";
     });
 
     $("s1Panel").addEventListener("click", function (e) {
@@ -1261,15 +1309,15 @@
 
   var STRATEGY_LOADERS = [
     null, loadStrategy1, loadStrategy2, loadStrategy3, loadStrategy4, loadStrategy5,
-    loadStrategy6, loadStrategy7, loadStrategy8, loadStrategy9, loadStrategy10
+    loadStrategy6, loadStrategy7, loadStrategy8, loadStrategy9, loadStrategy10, loadStrategy11
   ];
   var strategyLoadToken = 0;
 
-  // 10 大战法按序号依次拉取：拉完一个再拉下一个，避免并发导致数据不准
+  // 11 大战法按序号依次拉取：拉完一个再拉下一个，避免并发导致数据不准
   function loadAllStrategies(force) {
     var token = ++strategyLoadToken;
     var seq = Promise.resolve();
-    for (var n = 1; n <= 10; n += 1) {
+    for (var n = 1; n <= 11; n += 1) {
       seq = seq.then((function (i) {
         return function () {
           if (token !== strategyLoadToken) return null;
@@ -1317,7 +1365,8 @@
     { n: 7, body: "s7Body" },
     { n: 8, body: "s8Body" },
     { n: 9, body: "s9Body" },
-    { n: 10, body: "s10Body" }
+    { n: 10, body: "s10Body" },
+    { n: 11, body: "s11Body" }
   ];
 
   function pagedRows(tbody) {
