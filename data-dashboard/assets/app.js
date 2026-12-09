@@ -1354,7 +1354,7 @@
   }
 
   /* ---------------- 战法结果分页 ---------------- */
-  var PAGE_SIZE = 50;
+  var PAGE_SIZE = 25;
   var STRATEGY_TABLES = [
     { n: 1, body: "s1Body" },
     { n: 2, body: "s2Body" },
